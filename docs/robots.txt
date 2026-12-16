@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://abeey04.github.io/steam-boost/sitemap.xml

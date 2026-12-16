@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Steam Boost on the Steam Deck and Linux: what works, what doesn’t</title>
+    <meta
+      name="description"
+      content="An honest account of Steam Boost on Linux and the Steam Deck: experimental builds, Steam&#x27;s unreliable use of caches, HTTPS pass-through, port 80, and what hasn&#x27;t been tested."
+    />
+    <link rel="canonical" href="https://abeey04.github.io/steam-boost/steam-deck/" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Steam Boost" />
+    <meta property="og:url" content="https://abeey04.github.io/steam-boost/steam-deck/" />
+    <meta
+      property="og:title"
+      content="Steam Boost on the Steam Deck and Linux: what works, what doesn’t"
+    />
+    <meta
+      property="og:description"
+      content="An honest account of Steam Boost on Linux and the Steam Deck: experimental builds, Steam&#x27;s unreliable use of caches, HTTPS pass-through, port 80, and what hasn&#x27;t been tested."
+    />
+    <meta property="og:image" content="https://abeey04.github.io/steam-boost/assets/og.png?v=2" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Steam Boost's window downloading over Wi-Fi and a phone at 8.4 MB/s together, beside the words: Every connection you have, on one Steam download."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0d11" media="(prefers-color-scheme: dark)" />
+    <link
+      rel="preload"
+      href="../fonts/archivo-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="../theme.css" />
+    <link rel="stylesheet" href="../styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Steam Boost",
+            "item": "https://abeey04.github.io/steam-boost/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Steam Deck and Linux",
+            "item": "https://abeey04.github.io/steam-boost/steam-deck/"
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <div class="container header-row">
+        <a class="brand" href="../" aria-label="Steam Boost, home">
+          <img src="../favicon.svg" width="28" height="28" alt="" />
+          <span>Steam Boost</span>
+        </a>
+        <nav class="nav" aria-label="Pages">
+          <a href="../how-it-works/">How it works</a>
+          <a href="../troubleshooting/">Troubleshooting</a>
+          <a href="../changelog/">Changelog</a>
+          <a href="https://github.com/Abeey04/steam-boost">GitHub</a>
+        </nav>
+        <a class="btn btn-small btn-primary header-cta" href="../#download">Download</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <div class="container page-head">
+        <p class="eyebrow">Steam Deck and Linux</p>
+        <h1>Steam Deck and Linux: experimental, and not yet shown to work.</h1>
+        <p class="lede">What’s built, what’s reported, and what nobody has tested yet.</p>
+        <svg class="rule" viewBox="0 0 640 36" preserveAspectRatio="none" aria-hidden="true">
+          <path class="r-wifi" d="M0 6 H150 C230 6 230 18 310 18 H640" />
+          <path class="r-eth" d="M0 18 H310" />
+          <path class="r-phone" d="M0 30 H150 C230 30 230 18 310 18" />
+          <path class="r-steam" d="M310 18 H640" />
+        </svg>
+      </div>
+      <div class="container doc">
+        <nav class="toc" aria-label="On this page">
+          <b>On this page</b>
+          <a href="#short">The short answer</a>
+          <a href="#known">What's known</a>
+          <a href="#unknown">What isn't known</a>
+          <a href="#meanwhile">What to do meanwhile</a>
+        </nav>
+        <div class="prose">
+          <h2 id="short">The short answer</h2>
+          <p>
+            <b>It hasn't been shown to work on a Steam Deck, and it isn't a supported setup.</b>
+            Steam Boost's main target is Windows 10 and 11. There are experimental Linux builds, an
+            AppImage and a <code>.deb</code>, and Steam on Linux and the Steam Deck uses caches
+            unreliably. That last part is the problem: Steam Boost works by being the cache Steam
+            asks, and on these systems Steam doesn't always ask.
+          </p>
+          <p class="note caution">
+            There's no confirmed Steam Deck result to point to. If you try it, say what happened in
+            <a href="https://github.com/Abeey04/steam-boost/discussions/2">Speed reports</a>: that
+            would be real evidence either way.
+          </p>
+
+          <h2 id="known">What's known</h2>
+          <ul>
+            <li>
+              <b>Steam on Linux and the Steam Deck uses caches unreliably.</b> That's reported
+              behaviour, not something Steam Boost can fix from the outside.
+            </li>
+            <li>
+              <b>Steam there has been seen talking HTTPS to a cache,</b> where Windows Steam uses
+              plain HTTP. Steam Boost answers on port 443 as well and passes each connection through
+              to the server it names, over one of your connections. That's built for those reports
+              and, like the rest, hasn't been confirmed on a Deck.
+            </li>
+            <li>
+              <b>Each connection is pinned to its own network device</b> on Linux, so the split
+              doesn't depend on which connection the system prefers. That needs the
+              <code>koffi</code> library, which the AppImage and <code>.deb</code> carry. The
+              command-line tool warns when it's missing.
+            </li>
+            <li>
+              <b>Setup asks through the system's own prompt</b> (polkit on Linux) to add the one
+              hosts-file line, as Windows asks through its administrator prompt.
+            </li>
+            <li>
+              <b>Port 80 needs privileges.</b> Ports below 1024 are for administrators on Linux by
+              default. When Steam Boost isn't allowed, it says so and suggests
+              <code>sudo sysctl net.ipv4.ip_unprivileged_port_start=80</code>, which lets any
+              program on that system listen on ports from 80 up. That's a choice to make knowingly.
+            </li>
+          </ul>
+
+          <h2 id="unknown">What isn't known</h2>
+          <ul>
+            <li>Whether the Deck's Steam takes a cache on 127.0.0.1, or needs the LAN address.</li>
+            <li>
+              Whether a Deck has two connections worth adding: a USB Wi-Fi adapter or a USB-C
+              Ethernet dock beside the built-in Wi-Fi, and a phone's hotspot, are the usual ideas.
+            </li>
+            <li>
+              Whether changes made to the system's files in desktop mode survive SteamOS updates.
+            </li>
+          </ul>
+
+          <h2 id="meanwhile">What to do meanwhile</h2>
+          <ul>
+            <li>
+              If your PC is Windows, that's the supported route. Steam Boost on the PC doesn't speed
+              up a Deck's downloads, but it does speed up the PC's.
+            </li>
+            <li>
+              To try the Linux build anyway, download the AppImage or <code>.deb</code> from the
+              <a href="../#download">download section</a>, expect rough edges, and use
+              <b>Undo setup</b> afterwards: it takes the hosts-file line out again.
+            </li>
+            <li>
+              For a cache that serves a whole household, Steam's LAN cache feature is what
+              <a href="https://lancache.net">LANCache</a> is built around.
+            </li>
+          </ul>
+          <div class="next">
+            <a class="btn" href="../how-it-works/">How it works</a>
+            <a class="btn" href="../troubleshooting/">Troubleshooting</a>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="../">
+            <img src="../favicon.svg" width="24" height="24" alt="" />
+            <span>Steam Boost</span>
+          </a>
+          <p>
+            Free software under the MIT License, built on networking code from
+            <a href="https://github.com/anmolkapil/plexo">Plexo</a> by Anmol Kapil.
+          </p>
+        </div>
+        <nav class="footer-pages" aria-label="Pages">
+          <a href="../how-it-works/">How it works</a>
+          <a href="../troubleshooting/">Troubleshooting</a>
+          <a href="../changelog/">Changelog</a>
+          <a href="../steam-deck/">Steam Deck and Linux</a>
+        </nav>
+        <nav class="footer-links" aria-label="Project">
+          <a href="https://github.com/Abeey04/steam-boost">Source on GitHub</a>
+          <a href="https://github.com/Abeey04/steam-boost/releases">Releases</a>
+          <a href="https://github.com/Abeey04/steam-boost/issues">Report a problem</a>
+          <a href="https://github.com/Abeey04/steam-boost/blob/main/LICENSE">License</a>
+        </nav>
+        <p class="footer-legal">
+          Steam Boost isn't affiliated with Valve Corporation. Steam and the Steam logo are
+          trademarks of Valve Corporation.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
