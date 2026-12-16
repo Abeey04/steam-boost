@@ -4,13 +4,13 @@ copyright: Copyright © 2026 Arpeet Chandane. Includes code from Plexo, © 2026 
 directories:
   buildResources: build
   output: dist
-# Everything (the default) less what only building needs: the app is out/main, out/preload and
-# out/renderer, package.json, and its production node_modules.
+# The app is these, with package.json and its production node_modules, which electron-builder adds
+# itself. Named one by one, so nothing else that happens to lie in the folder is ever packaged.
 files:
-  - '!{src,test,scripts,docs,build,resources,.github}/**'
-  - '!out/{test,cli}/**'
-  - '!{.editorconfig,.gitattributes,.prettierrc.yaml,.prettierignore,CHANGELOG.md,README.md,electron-builder.yml}'
-  - '!tsconfig*.json'
+  - out/main/**
+  - out/preload/**
+  - out/renderer/**
+  - LICENSE
   # koffi ships prebuilds for every OS, and is only loaded on Linux (network/deviceBinding.ts): a
   # Linux package keeps its x64 and Arm64 builds, the others none (${os} is linux, mac or win, and
   # every folder is named for its OS: linux_x64, win32_x64, darwin_arm64, …). A platform's own
@@ -60,6 +60,9 @@ appImage:
 deb:
   artifactName: ${name}_${arch}.${ext}
 npmRebuild: false
+# Chromium's 55 translations are 50 MB unpacked and about 9 MB of the installer; the window is in
+# English only.
+electronLanguages: [en-US]
 # Electron's fuses, set in the binary as it's packaged: the app can't be made a plain Node.js
 # runtime (ELECTRON_RUN_AS_NODE, NODE_OPTIONS, --inspect), and runs only its own app.asar, checked
 # against the hash built into the executable. The app never forks, so nothing here needs those.

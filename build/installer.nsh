@@ -8,5 +8,17 @@
 !macro customUnInstall
   ${ifNot} ${isUpdated}
     ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --remove-hosts-line'
+    ; What the person's own profile keeps, and nothing else removes: the updater's cache, where the
+    ; installer leaves a copy of itself (about 115 MB, for updates that download only what
+    ; changed), and, when the app is installed for everyone, a Start menu shortcut Electron adds to
+    ; the profile for its notifications. Everyone's folders are the ones in use then.
+    ${if} $installMode == "all"
+      SetShellVarContext current
+      RMDir /r "$LOCALAPPDATA\steam-boost-updater"
+      Delete "$SMPROGRAMS\${SHORTCUT_NAME}.lnk"
+      SetShellVarContext all
+    ${else}
+      RMDir /r "$LOCALAPPDATA\steam-boost-updater"
+    ${endif}
   ${endIf}
 !macroend

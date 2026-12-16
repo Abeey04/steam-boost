@@ -1,0 +1,22 @@
+version: 2
+updates:
+  # One pull request a week for the actions (their SHAs are pinned, so Dependabot moves them), and
+  # one for the dev tools; Electron and electron-builder alone, since they change what's shipped.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      packaging:
+        patterns: [electron, electron-builder, electron-updater]
+      tooling:
+        patterns: ['*']
+        exclude-patterns: [electron, electron-builder, electron-updater]
+        update-types: [minor, patch]

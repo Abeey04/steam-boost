@@ -1,0 +1,99 @@
+name: Smoke test
+
+# The real thing, on a Windows runner: the NSIS installer installed silently, the app started
+# (port 80, its window), the previous release updated to this build through the window's Update
+# and Restart to update, and everything uninstalled (scripts/smoke.mjs). Runs on pushes to main
+# and to swarm/** and release/** branches (to try a change before merging), by hand, and as the
+# gate before a draft release (release.yml passes the installers it built).
+on:
+  push:
+    branches: [main, 'swarm/**', 'release/**']
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      artifact:
+        description: The build artifact holding the installer and latest.yml; empty builds one here.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# Its own group name: a caller's group (release.yml's) would block it.
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  smoke:
+    name: Installer (${{ matrix.mode }})
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # default: what a silent install gives (per-user); all-users: /allusers (per-machine).
+        mode: [default, all-users]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The latest published release is what people have now. A draft is not public, so during a
+      # release it's still the previous one.
+      - name: Download the previous release's installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          echo "OLD_VERSION=${tag#v}" >> "$GITHUB_ENV"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir old \
+            --pattern steam-boost-setup-x64.exe --pattern steam-boost-setup-x64.exe.blockmap
+
+      # Built here, from this commit: with a version above the previous release's if package.json
+      # isn't (the build then differs from a release in nothing else), so there is an update.
+      - name: Build the installer
+        if: inputs.artifact == ''
+        shell: bash
+        run: |
+          version=$(node scripts/smoke.mjs version --latest "$OLD_VERSION")
+          echo "Building $version"
+          npm run build
+          npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version="$version"
+          mkdir -p new && cp dist/steam-boost-setup-x64.exe dist/steam-boost-setup-x64.exe.blockmap dist/latest.yml new/
+          ls -l old new
+
+      - name: Download the release build
+        if: inputs.artifact != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ inputs.artifact }}
+          path: new
+
+      # The runner comes with IIS on port 80, the one port Steam looks for a cache on.
+      - name: Stop the runner's own web server
+        run: |
+          Stop-Service W3SVC, WAS -Force -ErrorAction SilentlyContinue
+          Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue
+
+      - name: Install, start, look at the window, uninstall
+        run: node scripts/smoke.mjs smoke --installer new/steam-boost-setup-x64.exe --mode ${{ matrix.mode }}
+
+      - name: Update from the previous release
+        if: success() || failure()
+        run: node scripts/smoke.mjs update --old old/steam-boost-setup-x64.exe --old-version $env:OLD_VERSION --new-dir new --mode ${{ matrix.mode }}
+
+      # Screenshots of the window, the app's logs and what the update feed was asked.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: smoke-${{ matrix.mode }}
+          path: out/smoke
+          if-no-files-found: ignore

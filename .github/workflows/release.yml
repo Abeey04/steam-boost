@@ -19,6 +19,11 @@ on:
 permissions:
   contents: read
 
+# Two releases at once would fight over the draft; the second waits.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Build (${{ matrix.os }})
@@ -34,11 +39,12 @@ jobs:
             target: --linux
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+          cache: npm
 
       # The tag names the version the build gets; a mismatch would ship one version as another.
       - name: Check the tag matches package.json
@@ -47,7 +53,7 @@ jobs:
         run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       # Unsigned for now: Windows shows a SmartScreen warning on first run, and macOS asks to be
       # told it's fine (right-click > Open). Signing certificates can be added here later.
@@ -79,7 +85,7 @@ jobs:
 
       # latest.yml and the .blockmap files are what the app's updater reads (src/main/autoUpdate.ts):
       # the installers' sizes and sha512, and blocks to fetch only what changed.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist-${{ runner.os }}
           path: |
@@ -92,22 +98,32 @@ jobs:
             dist/*.blockmap
           if-no-files-found: error
 
-  release:
+  # The Windows installer built above, installed and started, updated from the previous release,
+  # and uninstalled (smoke.yml). Nothing is drafted if it fails.
+  smoke:
     needs: build
+    uses: ./.github/workflows/smoke.yml
+    with:
+      artifact: dist-Windows
+    permissions:
+      contents: read
+
+  release:
+    needs: [build, smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write # the draft release
       id-token: write # and the attestations, signed with the workflow's own identity
       attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
           merge-multiple: true
 
       # A signed record that each file was built by this workflow, from this commit: anyone can
       # check a download against it with `gh attestation verify <file> -R Abeey04/steam-boost`.
-      - uses: actions/attest-build-provenance@v3
+      - uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
         with:
           subject-path: dist/*
 
