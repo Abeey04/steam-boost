@@ -797,6 +797,8 @@ export class SteamBoost {
       arm()
       received += chunk.length
       this.dispatcher.onBytes(run.attemptId, chunk.length, this.now())
+      // Before anything below ends the run: each byte counts towards the network's data cap.
+      const wait = this.options.take?.(run.networkId, chunk.length) ?? 0
       if (exchange.committed === run.attemptId) {
         if (!exchange.res.write(chunk)) exchange.res.once('drain', hold.add())
       } else if (refused) {
@@ -811,7 +813,6 @@ export class SteamBoost {
         chunks.push(chunk)
         if (received > this.bufferLimit) commit()
       }
-      const wait = this.options.take?.(run.networkId, chunk.length) ?? 0
       if (wait > 0) {
         this.dispatcher.noHedges(exchange.jobId)
         run.wait = setTimeout(hold.add(), wait)

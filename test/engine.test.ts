@@ -363,13 +363,21 @@ test('an answer that is no answer is fetched again over another network', async 
       if (socket.remoteAddress?.endsWith('127.0.0.2')) answerBadly(socket)
       else socket.write('HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nwhole')
     })
-    const { boost, port } = await startBoost(server, () => [fibre, phone])
+    const taken = new Map<string, number>()
+    const take = (id: string, bytes: number): number => {
+      taken.set(id, (taken.get(id) ?? 0) + bytes)
+      return 0
+    }
+    const { boost, port } = await startBoost(server, () => [fibre, phone], { take })
     try {
       const signal = AbortSignal.timeout(3000)
       const answer = await steamGet(port, '/depot/731/chunk/0', { signal })
       assert.equal(answer.status, 200, what)
       assert.equal(answer.body.toString(), 'whole', what)
       assert.equal(server.requests.length, 2, what)
+      for (const { id, bytesTotal } of boost.stats().networks) {
+        assert.equal(taken.get(id) ?? 0, bytesTotal, `${what}: all of it counts towards the cap`)
+      }
     } finally {
       await boost.stop()
       await server.close()
