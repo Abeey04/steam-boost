@@ -26,7 +26,14 @@ import {
   type DispatcherPolicy,
   type StartAction
 } from './dispatcher'
-import { isSteamHost, judgeRequest, parseHostHeader, rangeLength, type Target } from './steamHosts'
+import {
+  fromBrowser,
+  isSteamHost,
+  judgeRequest,
+  parseHostHeader,
+  rangeLength,
+  type Target
+} from './steamHosts'
 import { readServerName } from './tlsSni'
 
 // Steam Boost's engine: Steam's own downloads, over every network. Nothing can fetch for Steam —
@@ -532,7 +539,8 @@ export class SteamBoost {
         method: req.method,
         hostHeader: req.headers.host,
         path,
-        userAgent: req.headers['user-agent']
+        userAgent: req.headers['user-agent'],
+        browser: fromBrowser(req.headers)
       },
       { anyHost: this.options.anyHost, extraHosts: this.options.extraHosts }
     )
@@ -540,6 +548,11 @@ export class SteamBoost {
       this.rejected++
       this.log(`refused ${req.method} ${req.headers.host ?? '(no host)'}${path}: ${verdict.reason}`)
       return reply(res, verdict.status, verdict.reason)
+    }
+    const url = this.upstreamUrl(verdict.target, path)
+    if (!url) {
+      this.rejected++
+      return reply(res, 400, 'no usable Host header')
     }
     // Only a request it forwards is Steam using the boost: a heartbeat, a status check or a
     // refused request says nothing about Steam.
@@ -550,7 +563,7 @@ export class SteamBoost {
       jobId: this.dispatcher.submit(method === 'HEAD' ? 0 : rangeLength(req.headers.range)),
       res,
       method,
-      url: this.upstreamUrl(verdict.target, path),
+      url,
       headers: forwardHeaders(req.headers),
       runs: new Map(),
       settled: false,
@@ -565,12 +578,16 @@ export class SteamBoost {
     this.pump()
   }
 
-  private upstreamUrl(target: Target, path: string): URL {
+  /** Null for a host that isn't one after all: "xn--a.steamcontent.com" can't be decoded, and
+   * "0x7f.1" is 127.0.0.1. */
+  private upstreamUrl(target: Target, path: string): URL | null {
     const port = target.secure
       ? (this.options.upstreamTlsPort ?? target.port)
       : (this.options.upstreamHttpPort ?? target.port)
     const host = isIP(target.host) === 6 ? `[${target.host}]` : target.host
-    return new URL(`${target.secure ? 'https' : 'http'}://${host}:${port}${path}`)
+    const text = `${target.secure ? 'https' : 'http'}://${host}:${port}${path}`
+    const url = URL.canParse(text) ? new URL(text) : null
+    return url?.hostname === host ? url : null
   }
 
   private noteHost(host: string): void {

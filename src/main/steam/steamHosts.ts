@@ -1,3 +1,4 @@
+import type { IncomingHttpHeaders } from 'node:http'
 import { isIP } from 'node:net'
 
 // What Steam boost forwards, and where to. Steam finds a LAN cache by looking up TRIGGER_HOST:
@@ -27,6 +28,19 @@ const STEAM_HOSTS: readonly RegExp[] = [
 
 /** What content servers serve: depot chunks, manifests and patches, and their status page. */
 const STEAM_PATH = /^\/(depot\/\d+\/|server-status(\/|\?|$))/
+
+/** "/depot/1/../../admin" is "/admin" to whoever it's sent to ("%2e" and "\\" read the same there). */
+const DOT_SEGMENT = /[\\/](\.|%2e){1,2}([\\/?#]|$)/i
+
+/** This computer, whichever way it's written. */
+const THIS_COMPUTER = /^(localhost|127\..*|0\.0\.0\.0|::1?)$/
+
+/** What a browser sends with a page's requests, whatever the page does, and Steam never sends. */
+const BROWSER_HEADERS = ['origin', 'referer', 'accept-language', 'sec-fetch-site', 'sec-fetch-mode']
+
+export function fromBrowser(headers: IncomingHttpHeaders): boolean {
+  return BROWSER_HEADERS.some((name) => headers[name] !== undefined)
+}
 
 export interface Target {
   /** As the Host header named it, lowercased, without a port (IPv6 without brackets). */
@@ -74,6 +88,8 @@ export interface RequestFacts {
   /** Path and query, as the request line had it. */
   path: string
   userAgent: string | undefined
+  /** It says it comes from a web page (fromBrowser). */
+  browser?: boolean
 }
 
 export interface JudgeOptions {
@@ -95,14 +111,21 @@ export function judgeRequest(request: RequestFacts, options: JudgeOptions = {}):
   if (!request.path.startsWith('/')) {
     return { forward: false, status: 400, reason: 'not a path' }
   }
+  if (DOT_SEGMENT.test(request.path)) {
+    return { forward: false, status: 400, reason: 'a path with dots in it' }
+  }
   const parsed = parseHostHeader(request.hostHeader)
   if (!parsed) return { forward: false, status: 400, reason: 'no usable Host header' }
   // It resolves to this boost: forwarding there would only come back here.
-  if (parsed.host === TRIGGER_HOST) {
-    return { forward: false, status: 508, reason: `${TRIGGER_HOST} names this boost` }
+  if (parsed.host === TRIGGER_HOST || THIS_COMPUTER.test(parsed.host)) {
+    return { forward: false, status: 508, reason: `${parsed.host} names this boost` }
   }
+  // Any name will do for these, so a page that gives itself Steam's user agent (Firefox lets it)
+  // mustn't pass for Steam: its own server would learn the address of every connection.
   const looksLikeSteam =
-    (request.userAgent ?? '').startsWith('Valve/Steam') && STEAM_PATH.test(request.path)
+    !request.browser &&
+    (request.userAgent ?? '').startsWith('Valve/Steam') &&
+    STEAM_PATH.test(request.path)
   const allowed =
     options.anyHost === true || isSteamHost(parsed.host, options.extraHosts) || looksLikeSteam
   if (!allowed) {

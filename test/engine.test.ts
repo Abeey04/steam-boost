@@ -350,6 +350,34 @@ test('the status page is for programs here that ask by address, not for web page
   }
 })
 
+test('a Host or a path that only passes for Steam content is refused, and breaks nothing', async () => {
+  const server = await startScriptedServer((socket) => {
+    socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok')
+  })
+  const { boost, port } = await startBoost(server, () => [fibre])
+  try {
+    const status = async (path: string, host: string, headers = {}): Promise<number> =>
+      (await steamGet(port, path, { host, headers, signal: AbortSignal.timeout(3000) })).status
+    const chunk = '/depot/731/chunk/0'
+    // An ISP's own cache is still served.
+    assert.equal(await status(chunk, 'steam.cache.isp.example'), 200)
+    // Not a host name any address can be found for; 127.0.0.1, spelled otherwise; this computer.
+    assert.equal(await status(chunk, 'xn--a.steamcontent.com'), 400)
+    assert.equal(await status(chunk, '0x7f.1'), 400)
+    assert.equal(await status(chunk, '127.0.0.1:8080'), 508)
+    for (const path of ['/depot/1/../../admin', '/depot/1/%2E%2e/x', '/depot/1/..\\..\\x']) {
+      assert.equal(await status(path, 'steam.cache.isp.example'), 400, path)
+    }
+    // A web page with a name of its own that resolves here, and Steam's user agent.
+    const page = { Referer: 'http://evil.example/' }
+    assert.equal(await status(chunk, 'evil.example', page), 403)
+    assert.equal(server.requests.length, 1)
+  } finally {
+    await boost.stop()
+    await server.close()
+  }
+})
+
 test('only a request it forwards counts as Steam using the boost', async () => {
   const cdn = await startMockCdn({ links: {}, chunkCount: 1 })
   const { boost, port } = await startBoost(cdn, () => [fibre])
