@@ -182,6 +182,16 @@ the app's window imports it too (`src/renderer/styles.css`), so a change there s
 GitHub Pages serves it at https://abeey04.github.io/steam-boost/ with the repository's Settings ›
 Pages set to **Deploy from a branch**, branch `main`, folder `/docs`.
 
+Two parts of it are made from the rest of the project, so run these and commit what they write:
+
+- `npm run site:demo`, after a change to the window: the live demo in `docs/demo/`, which is the
+  window itself on made-up data (`test/ui/mock.js`).
+- `npm run site:changelog`, after a change to `CHANGELOG.md`: the changelog page.
+
+The other pages (`how-it-works`, `troubleshooting`, `steam-deck`) are written by hand. Each page
+carries its own header and footer, so a new link in one goes in all of them, in
+`scripts/site-changelog.mjs`'s template and, for a new page, in `sitemap.xml`.
+
 ### A custom domain, later
 
 To move the site to steamboost.app once that domain is registered to you:
