@@ -76,6 +76,12 @@ jobs:
           name: ${{ inputs.artifact }}
           path: new
 
+      # The runner comes with IIS on port 80, the one port Steam looks for a cache on.
+      - name: Stop the runner's own web server
+        run: |
+          Stop-Service W3SVC, WAS -Force -ErrorAction SilentlyContinue
+          Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue
+
       - name: Install, start, look at the window, uninstall
         run: node scripts/smoke.mjs smoke --installer new/steam-boost-setup-x64.exe --mode ${{ matrix.mode }}
 
