@@ -391,6 +391,25 @@ test('an answer without a body keeps the length it names', async () => {
   }
 })
 
+for (const mode of ['portal', 'forbidden'] as const) {
+  test(`a connection that answers for the content server costs Steam nothing (${mode})`, async (t) => {
+    const cdn = await startMockCdn({
+      links: { '127.0.0.2': FIBRE, '127.0.0.3': { ...PHONE, mode } }
+    })
+    const { boost, port } = await startBoost(cdn, () => [fibre, phone])
+    try {
+      const result = await runSteamClient({ port, ids: cdn.ids, seconds: 4 })
+      t.diagnostic(`${result.errors + result.corrupt} of ${result.requests} answers were no good`)
+      assert.equal(result.errors, 0)
+      assert.equal(result.corrupt, 0)
+      assert.ok(result.bytesPerSec > 0.7 * 6 * MB, mbps(result.bytesPerSec))
+    } finally {
+      await boost.stop()
+      await cdn.close()
+    }
+  })
+}
+
 test('heartbeat, loops and requests that are not for Steam', async () => {
   const cdn = await startMockCdn({ links: {}, chunkCount: 1 })
   const { boost, port } = await startBoost(cdn, () => [fibre])

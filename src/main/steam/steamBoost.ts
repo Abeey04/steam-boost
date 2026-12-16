@@ -191,7 +191,7 @@ interface Exchange {
   settled: boolean
   /** The run already streaming to Steam, which no other can replace. */
   committed: number | null
-  /** The last server error, passed on if nothing better comes. */
+  /** The last answer that wasn't the content, passed on if nothing better comes. */
   lastError: Answer | null
 }
 
@@ -250,6 +250,15 @@ function reply(res: ServerResponse, status: number, message = ''): void {
   const body = Buffer.from(message ? `${message}\n` : '')
   res.writeHead(status, { 'content-type': 'text/plain', 'content-length': body.length })
   res.end(body)
+}
+
+/** Whether an answer is what was asked for, or something a connection says instead. A provider's
+ * own cache turns other providers' customers away (403), and a phone out of data, or Wi-Fi with a
+ * sign-in page, answers every plain-HTTP request itself: with a redirect, or with the page. */
+function isContent(status: number, headers: IncomingHttpHeaders, path: string): boolean {
+  if (status >= 300 && status !== 304) return false
+  const page = /^\s*text\/html\b/i.test(headers['content-type'] ?? '')
+  return !(page && path.startsWith('/depot/'))
 }
 
 /** Hands Steam an answer held whole. */
@@ -688,7 +697,8 @@ export class SteamBoost {
       status === 204 ||
       status === 304 ||
       (status >= 100 && status < 200)
-    const serverError = status >= 500 || status === 429
+    // Worth a try over another network before Steam gets it.
+    const refused = !isContent(status, upstream.headers, exchange.url.pathname)
     this.dispatcher.onHeaders(run.attemptId, bodyless ? 0 : length, this.now())
 
     const failed = (error?: Error): void => {
@@ -722,10 +732,13 @@ export class SteamBoost {
       }
     )
     const refuse = (): void => {
-      exchange.lastError = {
-        status,
-        headers: responseHeaders(upstream.headers),
-        body: bodyless ? null : Buffer.concat(chunks)
+      // What a server says of itself is of more use to Steam than where a connection points it.
+      if (!exchange.lastError || status >= 400) {
+        exchange.lastError = {
+          status,
+          headers: responseHeaders(upstream.headers),
+          body: bodyless ? null : Buffer.concat(chunks)
+        }
       }
       this.endRun(exchange, run, 'server')
     }
@@ -735,7 +748,7 @@ export class SteamBoost {
       chunks.length = 0
     }
     // Too big to hold whole: Steam gets it as it comes, and it can't be fetched again or raced.
-    if (!serverError && !bodyless && length !== null && length > this.bufferLimit) commit()
+    if (!refused && !bodyless && length !== null && length > this.bufferLimit) commit()
     arm()
 
     upstream.on('data', (chunk: Buffer) => {
@@ -745,7 +758,7 @@ export class SteamBoost {
       this.dispatcher.onBytes(run.attemptId, chunk.length, this.now())
       if (exchange.committed === run.attemptId) {
         if (!exchange.res.write(chunk)) exchange.res.once('drain', hold.add())
-      } else if (serverError) {
+      } else if (refused) {
         // Only passed on if nothing better comes: the start of it is plenty.
         if (kept < ERROR_BODY_BYTES) {
           chunks.push(chunk.subarray(0, ERROR_BODY_BYTES - kept))
@@ -768,14 +781,14 @@ export class SteamBoost {
       if (run.done) return
       if (run.stall) clearTimeout(run.stall)
       run.stall = null
-      if (!bodyless && !serverError && length !== null && received !== length) {
+      if (!bodyless && !refused && length !== null && received !== length) {
         return failed(new Error(`answer cut short: ${received} of ${length} bytes`))
       }
       if (exchange.committed === run.attemptId) {
         exchange.res.end()
         return this.endRun(exchange, run, 'ok')
       }
-      if (serverError) return refuse()
+      if (refused) return refuse()
       this.endRun(exchange, run, 'ok', {
         status,
         headers: responseHeaders(upstream.headers),

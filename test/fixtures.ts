@@ -39,8 +39,9 @@ export interface Link {
   /** Bytes a second one connection manages at most. */
   perConnectionBytesPerSec?: number
   /** ok: serves. reset: drops connections. stall: sends half an answer, then nothing.
-   * error: answers 503. */
-  mode?: 'ok' | 'reset' | 'stall' | 'error'
+   * error: answers 503. forbidden: answers 403. portal: answers as a connection that wants someone
+   * to sign in or pay first does, with its own page or a redirect to it. */
+  mode?: 'ok' | 'reset' | 'stall' | 'error' | 'forbidden' | 'portal'
 }
 
 /** Bytes go out at `rate`, in the order they were asked for: one internet connection. */
@@ -101,6 +102,7 @@ export async function startMockCdn({
   const pipes = new Map<string, Pipe>()
   const servedBy = new Map<string, number>()
   const hostsSeen = new Set<string>()
+  let portals = 0
 
   const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const from = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '')
@@ -114,6 +116,22 @@ export async function startMockCdn({
     if (link.mode === 'error') {
       res.writeHead(503, { 'content-type': 'text/plain', 'content-length': 4 })
       res.end('busy')
+      return
+    }
+    if (link.mode === 'forbidden') {
+      res.writeHead(403, { 'content-length': 0 })
+      res.end()
+      return
+    }
+    if (link.mode === 'portal') {
+      const page = '<html>Top up to carry on</html>'.padEnd(20_000)
+      if (portals++ % 2 === 0) {
+        res.writeHead(302, { location: 'http://portal.example/', 'content-length': 0 })
+        res.end()
+      } else {
+        res.writeHead(200, { 'content-type': 'text/html', 'content-length': page.length })
+        res.end(page)
+      }
       return
     }
     const match = /^\/depot\/\d+\/chunk\/([0-9a-f]{40})$/.exec(req.url ?? '')
