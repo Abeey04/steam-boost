@@ -82,6 +82,7 @@ const HOP_BY_HOP = new Set([
 const ABOUT_A_BODY = new Set(['content-length', 'expect'])
 
 const TICK_MS = 250
+const REOPEN_MS = 1000
 const REFRESH_EVERY_TICKS = 4
 const LOCAL_ADDRESSES_MS = 5000
 /** A tick this late says the computer slept: nothing else keeps a timer waiting so long. */
@@ -331,6 +332,7 @@ export class SteamBoost {
     http.on('clientError', (_error, socket) => socket.destroy())
     await listen(http, this.options.httpPort ?? 80, this.options.address)
     this.http = http
+    this.keepOpen(http)
     // Only a Steam that talks HTTPS to its cache needs this, so a port 443 that's taken costs
     // the rest nothing.
     if (this.options.tlsPort !== null) {
@@ -338,6 +340,7 @@ export class SteamBoost {
       try {
         await listen(tls, this.options.tlsPort ?? 443, this.options.address)
         this.tls = tls
+        this.keepOpen(tls)
       } catch (error) {
         this.log(`HTTPS pass-through is off: ${error instanceof Error ? error.message : error}`)
       }
@@ -346,6 +349,24 @@ export class SteamBoost {
     this.timer = setInterval(() => this.onTick(), TICK_MS)
     this.timer.unref?.()
     this.log(`listening on ${this.listening().http ?? '?'}`)
+  }
+
+  /** A port can fail long after it was opened: Windows stops listening on one that can't take a
+   * connection (out of sockets for a moment, say), and Node throws the error when nobody handles
+   * it, which would end the whole app. The port is opened again instead. */
+  private keepOpen(server: Server | TcpServer): void {
+    const { port, address } = server.address() as { port: number; address: string }
+    let timer: NodeJS.Timeout | null = null
+    server.on('error', (error) => {
+      if (timer) return
+      this.log(`port ${port} failed, opening it again: ${error.message}`)
+      timer = setTimeout(() => {
+        timer = null
+        if (server !== this.http && server !== this.tls) return
+        server.close()
+        server.listen(port, address)
+      }, REOPEN_MS)
+    })
   }
 
   /** Closes its ports and stops everything it was fetching. */

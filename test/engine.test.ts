@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { request as httpsRequest } from 'node:https'
+import type { Server } from 'node:http'
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -466,6 +467,30 @@ for (const [how, die] of Object.entries({
     }
   })
 }
+
+test('a port that fails while it is open is opened again', async () => {
+  const server = await startScriptedServer((socket) => {
+    socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok')
+  })
+  const { boost, port } = await startBoost(server, () => [fibre])
+  // On a connection of its own, each time.
+  const ask = (): ReturnType<typeof steamGet> =>
+    steamGet(port, '/depot/731/chunk/0', { headers: { Connection: 'close' } })
+  try {
+    assert.equal((await ask()).status, 200)
+    // What Node does when the OS says a connection couldn't be taken: the port is dead by then.
+    const { http } = boost as unknown as { http: Server & { _handle: { close: () => void } } }
+    http._handle.close()
+    for (let i = 0; i < 3; i++) http.emit('error', new Error('accept EMFILE'))
+    await assert.rejects(ask())
+    await sleep(1300)
+    assert.equal((await ask()).status, 200)
+  } finally {
+    await boost.stop()
+    await server.close()
+  }
+  await assert.rejects(ask(), 'and once stopped, it stays closed')
+})
 
 test('heartbeat, loops and requests that are not for Steam', async () => {
   const cdn = await startMockCdn({ links: {}, chunkCount: 1 })
