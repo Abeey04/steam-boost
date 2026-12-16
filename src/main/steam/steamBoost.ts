@@ -26,7 +26,7 @@ import {
   type DispatcherPolicy,
   type StartAction
 } from './dispatcher'
-import { isSteamHost, judgeRequest, rangeLength, type Target } from './steamHosts'
+import { isSteamHost, judgeRequest, parseHostHeader, rangeLength, type Target } from './steamHosts'
 import { readServerName } from './tlsSni'
 
 // Steam Boost's engine: Steam's own downloads, over every network. Nothing can fetch for Steam —
@@ -53,7 +53,8 @@ export const LOOP_HEADER = 'x-steam-boost'
 /** What lancache answers its heartbeat with; prefill tools look for it (lancache-prefill-common). */
 const HEARTBEAT_HEADER = 'X-LanCache-Processed-By'
 
-/** Its own status, as JSON (SteamBoostStats), for this computer only. */
+/** Its own status, as JSON (SteamBoostStats), for programs on this computer only, which ask for it by
+ * address: http://127.0.0.1/steam-boost/status (see askedByAddress). */
 export const STATUS_PATH = '/steam-boost/status'
 
 const HOP_BY_HOP = new Set([
@@ -218,6 +219,11 @@ function reply(res: ServerResponse, status: number, message = ''): void {
   const body = Buffer.from(message ? `${message}\n` : '')
   res.writeHead(status, { 'content-type': 'text/plain', 'content-length': body.length })
   res.end(body)
+}
+
+/** A socket's address, an IPv4 one as IPv4 even when it came in over IPv6. */
+function plainAddress(address = ''): string {
+  return address.replace(/^::ffff:/i, '').toLowerCase()
 }
 
 /** Which network carried an answer, for its LOOP_HEADER. Windows names adapters in its own language
@@ -464,10 +470,25 @@ export class SteamBoost {
     this.options.onLog?.(line)
   }
 
-  /** Whether a connection comes from this computer (or from anywhere, with allowLan). */
+  /** Whether a connection may use the boost: one from this computer (or any, with allowLan). */
   private allowed(socket: Socket): boolean {
-    if (this.options.allowLan) return true
-    const address = (socket.remoteAddress ?? '').replace(/^::ffff:/i, '')
+    return this.options.allowLan === true || this.fromHere(socket)
+  }
+
+  /** Whether a request comes from this computer and names it by its address. A web page can't: it
+   * can point a name of its own at 127.0.0.1, which lets it read the answers (DNS rebinding), but
+   * then its requests say that name. */
+  private askedByAddress(req: IncomingMessage): boolean {
+    const host = parseHostHeader(req.headers.host)?.host
+    const here = [this.options.address, plainAddress(req.socket.localAddress)]
+    return (
+      this.fromHere(req.socket) &&
+      (host === 'localhost' || host === '127.0.0.1' || here.includes(host ?? ''))
+    )
+  }
+
+  private fromHere(socket: Socket): boolean {
+    const address = plainAddress(socket.remoteAddress)
     if (address === '::1' || address.startsWith('127.')) return true
     const now = this.now()
     if (!this.localAddresses || now - this.localAddresses.at > LOCAL_ADDRESSES_MS) {
@@ -477,7 +498,7 @@ export class SteamBoost {
       }
       this.localAddresses = { at: now, set }
     }
-    return this.localAddresses.set.has(address.toLowerCase())
+    return this.localAddresses.set.has(address)
   }
 
   private onRequest(req: IncomingMessage, res: ServerResponse): void {
@@ -493,6 +514,10 @@ export class SteamBoost {
     }
     // What it's doing, for `steam-boost-cli check` (see src/cli/cli.ts).
     if (path === STATUS_PATH) {
+      if (!this.askedByAddress(req)) {
+        this.rejected++
+        return reply(res, 403, "Ask by this computer's address: http://127.0.0.1" + STATUS_PATH)
+      }
       const body = Buffer.from(JSON.stringify(this.stats()))
       res.writeHead(200, { 'content-type': 'application/json', 'content-length': body.length })
       res.end(body)

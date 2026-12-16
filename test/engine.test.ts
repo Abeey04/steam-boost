@@ -330,13 +330,33 @@ test('heartbeat, loops and requests that are not for Steam', async () => {
   }
 })
 
+test('the status page is for programs here that ask by address, not for web pages', async () => {
+  const { boost, port } = await startBoost({ port: 1 }, () => [fibre])
+  try {
+    // As steam-boost-cli check asks, and a person typing it into a browser.
+    for (const host of ['127.0.0.1', `127.0.0.1:${port}`, `localhost:${port}`]) {
+      const answer = await steamGet(port, STATUS_PATH, { host })
+      assert.equal(answer.status, 200, host)
+      assert.equal(JSON.parse(answer.body.toString()).networks[0].id, 'fibre')
+    }
+    // A page whose own name now resolves to 127.0.0.1; the cache's name; another address.
+    for (const host of ['evil.example', 'lancache.steamcontent.com', CDN_HOST, '10.1.2.3']) {
+      const answer = await steamGet(port, STATUS_PATH, { host })
+      assert.equal(answer.status, 403, host)
+      assert.ok(!answer.body.includes('fibre'), host)
+    }
+  } finally {
+    await boost.stop()
+  }
+})
+
 test('only a request it forwards counts as Steam using the boost', async () => {
   const cdn = await startMockCdn({ links: {}, chunkCount: 1 })
   const { boost, port } = await startBoost(cdn, () => [fibre])
   try {
     // A prefill tool's heartbeat, `steam-boost-cli check` reading the status, a refused request.
     await steamGet(port, '/lancache-heartbeat')
-    assert.equal((await steamGet(port, STATUS_PATH)).status, 200)
+    assert.equal((await steamGet(port, STATUS_PATH, { host: '127.0.0.1' })).status, 200)
     await steamGet(port, '/', { host: 'example.com', headers: { 'User-Agent': 'Mozilla/5.0' } })
     assert.equal(boost.stats().lastRequestAt, null)
     const before = Date.now()
