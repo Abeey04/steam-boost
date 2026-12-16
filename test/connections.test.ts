@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { NetworkInterfaceInfo } from '../src/shared/network'
 import type { CommandRunner } from '../src/main/network/commands'
 import { parseArp, readConnectionDetails, usableDnsServers } from '../src/main/network/details'
+import { sharedLines, type SharedLine } from '../src/main/network/lines'
 import { parseIpconfig } from '../src/main/network/windowsAdapters'
 
 // What's behind each connection: its router, DNS servers and data plan, which ones share a line, and
@@ -249,4 +250,119 @@ test("each adapter's own neighbours are kept apart, and ipconfig is read in any 
     '   NetBIOS \uFFFDber TCP/IP . . . . . . . : Aktiviert'
   ].join('\r\n')
   assert.deepEqual(parseIpconfig(german)[0].dnsServers, ['2001:db8:7:1::1', '192.168.178.1'])
+})
+
+// --- Connections that share a line --------------------------------------------------------------
+
+test('connections through one router share a line, and two routers at one address do not', () => {
+  const [ours, theirs, dongle] = ['a4:12:42:00:0f:01', '54:12:42:00:0f:08', '00:1e:10:1f:00:00']
+  const cabled = net('Ethernet 2', '192.168.1.40')
+  const vpn = net('NordLynx', '192.168.1.60', { kind: 'other', virtual: true })
+  const usb = { kind: 'usb' as const, description: 'Remote NDIS based Internet Sharing Device' }
+  const iphone = { kind: 'usb' as const, description: 'Apple Mobile Device Ethernet' }
+  type Route = [NetworkInterfaceInfo, string | null, string | null]
+  const cases: Array<[string, Route[], SharedLine[]]> = [
+    [
+      'Wi-Fi and a cable to the same router',
+      [
+        [wifi, '192.168.1.1', ours],
+        [cabled, '192.168.1.1', ours]
+      ],
+      [{ ids: ['Wi-Fi', 'Ethernet 2'], sure: true }]
+    ],
+    [
+      "the same, with a guest network's other address",
+      [
+        [wifi, '192.168.2.1', ours],
+        [cabled, '192.168.1.1', ours]
+      ],
+      [{ ids: ['Wi-Fi', 'Ethernet 2'], sure: true }]
+    ],
+    [
+      'probably the same: one hardware address is missing',
+      [
+        [wifi, '192.168.1.1', ours],
+        [cabled, '192.168.1.1', null]
+      ],
+      [{ ids: ['Wi-Fi', 'Ethernet 2'], sure: false }]
+    ],
+    [
+      "two providers' routers, both at 192.168.1.1",
+      [
+        [wifi, '192.168.1.1', ours],
+        [cabled, '192.168.1.1', theirs]
+      ],
+      []
+    ],
+    [
+      'two routers, and a third connection that could be on either',
+      [
+        [wifi, '192.168.1.1', ours],
+        [cabled, '192.168.1.1', theirs],
+        [net('Wi-Fi 2', '192.168.1.41', { kind: 'wifi' }), '192.168.1.1', null]
+      ],
+      [{ ids: ['Wi-Fi', 'Wi-Fi 2'], sure: false }]
+    ],
+    [
+      'a phone beside the home line',
+      [
+        [wifi, '192.168.1.1', ours],
+        [phone, '10.62.7.201', theirs]
+      ],
+      []
+    ],
+    [
+      'two older Android phones, alike but for their hardware addresses',
+      [
+        [net('Ethernet 3', '192.168.42.17', usb), '192.168.42.129', null],
+        [net('Ethernet 4', '192.168.42.90', usb), '192.168.42.129', null]
+      ],
+      []
+    ],
+    [
+      'two Huawei sticks, alike altogether',
+      [
+        [net('Ethernet 3', '192.168.8.100', usb), '192.168.8.1', dongle],
+        [net('Ethernet 4', '192.168.8.101', usb), '192.168.8.1', dongle]
+      ],
+      []
+    ],
+    [
+      "one iPhone, plugged in and on its own hotspot's Wi-Fi",
+      [
+        [net('Ethernet 3', '172.20.10.2', iphone), '172.20.10.1', null],
+        [net('Wi-Fi', '172.20.10.3', { kind: 'wifi' }), '172.20.10.1', null]
+      ],
+      [{ ids: ['Ethernet 3', 'Wi-Fi'], sure: false }]
+    ],
+    [
+      'a VPN, and a cable that leads nowhere',
+      [
+        [wifi, '192.168.1.1', ours],
+        [vpn, '192.168.1.1', ours],
+        [cable, null, null]
+      ],
+      []
+    ],
+    [
+      'two connections with IPv6 alone, whose routers all call themselves fe80::1',
+      [
+        [{ ...wifi, addresses: [{ address: '2001:db8:1::5', family: 6 }] }, 'fe80::1', null],
+        [{ ...cabled, addresses: [{ address: '2001:db8:2::5', family: 6 }] }, 'fe80::1', null]
+      ],
+      []
+    ]
+  ]
+  for (const [name, routes, expected] of cases) {
+    const details = new Map(
+      routes.map(([network, gateway, gatewayMac]) => [
+        network.id,
+        { gateway, gatewayMac, dnsServers: [], metered: null }
+      ])
+    )
+    const networks = routes.map(([network]) => network)
+    assert.deepEqual(sharedLines(networks, details), expected, name)
+  }
+  // Not looked up yet: nothing is said.
+  assert.deepEqual(sharedLines([wifi, cabled], new Map()), [])
 })
