@@ -1,7 +1,4 @@
-// Run it directly (no package.json script yet, so the release lane stays the one editing that file):
-//   node scripts/site-changelog.mjs
-//
-// Writes docs/changelog/index.html from CHANGELOG.md, so the website's changelog page can't drift
+// npm run site:changelog: writes docs/changelog/index.html from CHANGELOG.md, so the website's changelog page can't drift
 // from the file the releases are written in. Run it when CHANGELOG.md changes (before tagging a
 // release, once its tag is pushed, since each version links to its release) and commit the result. The page's header, footer and head follow the site's other
 // pages (docs/troubleshooting/index.html); change the template below if those change.
