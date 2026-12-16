@@ -206,6 +206,30 @@ test('an answer too big to hold whole is streamed through', async () => {
   }
 })
 
+test('a network named in any language carries Steam', async () => {
+  const cdn = await startMockCdn({ links: {}, chunkCount: 1, extraChunks: [5 * MB] })
+  try {
+    // What Windows calls adapters in Chinese, Japanese, Russian and Polish.
+    for (const name of ['以太网 3', 'イーサネット', 'Беспроводная сеть', 'Połączenie lokalne']) {
+      const { boost, port } = await startBoost(cdn, () => [loopbackNetwork(name, '127.0.0.2')])
+      try {
+        for (const [id, body] of cdn.chunks) {
+          const answer = await steamGet(port, `/depot/731/chunk/${id}`, {
+            signal: AbortSignal.timeout(5000)
+          })
+          assert.equal(answer.status, 200, name)
+          assert.ok(answer.body.equals(body), name)
+          assert.equal(decodeURIComponent(String(answer.headers[LOOP_HEADER])), name)
+        }
+      } finally {
+        await boost.stop()
+      }
+    }
+  } finally {
+    await cdn.close()
+  }
+})
+
 test('heartbeat, loops and requests that are not for Steam', async () => {
   const cdn = await startMockCdn({ links: {}, chunkCount: 1 })
   const { boost, port } = await startBoost(cdn, () => [fibre])

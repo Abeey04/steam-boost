@@ -9,7 +9,7 @@ import {
   type ServerResponse
 } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
-import type { AddressInfo } from 'node:net'
+import { createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { NetworkInterfaceInfo } from '../src/shared/network'
 import { STEAM_USER_AGENT } from '../src/main/steam/steamHosts'
@@ -194,6 +194,50 @@ export async function startMockCdn({
         s.closeAllConnections()
         await new Promise<void>((resolve) => s.close(() => resolve()))
       }
+    }
+  }
+}
+
+export interface ScriptedServer {
+  port: number
+  /** The head of every request so far. */
+  requests: string[]
+  /** Connections open now. */
+  sockets: Set<Socket>
+  close(): Promise<void>
+}
+
+/** A server that answers each request however `answer` writes it on the socket, right or wrong:
+ * for the answers a real HTTP server wouldn't give. */
+export async function startScriptedServer(
+  answer: (socket: Socket, head: string) => void
+): Promise<ScriptedServer> {
+  const requests: string[] = []
+  const sockets = new Set<Socket>()
+  const server = createTcpServer((socket) => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
+    socket.on('error', () => {})
+    let text = ''
+    socket.on('data', (data: Buffer) => {
+      text += data.toString('latin1')
+      for (let end = text.indexOf('\r\n\r\n'); end >= 0; end = text.indexOf('\r\n\r\n')) {
+        const head = text.slice(0, end)
+        text = text.slice(end + 4)
+        requests.push(head)
+        answer(socket, head)
+      }
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return {
+    port: (server.address() as AddressInfo).port,
+    requests,
+    sockets,
+    close: async () => {
+      for (const socket of sockets) socket.destroy()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
     }
   }
 }

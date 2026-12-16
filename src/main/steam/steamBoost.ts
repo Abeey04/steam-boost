@@ -213,6 +213,12 @@ function reply(res: ServerResponse, status: number, message = ''): void {
   res.end(body)
 }
 
+/** Which network carried an answer, for its LOOP_HEADER. Windows names adapters in its own language
+ * ("以太网 3", "Беспроводная сеть"), and Node throws at a header outside Latin-1. */
+function carriedBy(networkId: string): string {
+  return encodeURIComponent(networkId)
+}
+
 function addressKey(info: NetworkInterfaceInfo): string {
   return info.addresses.map((address) => address.address).join(',')
 }
@@ -641,7 +647,7 @@ export class SteamBoost {
       this.dispatcher.onFinish(otherId, 'cancelled', Date.now())
       this.stopRun(otherId)
     }
-    exchange.res.writeHead(status, { ...headers, [LOOP_HEADER]: run.networkId })
+    exchange.res.writeHead(status, { ...headers, [LOOP_HEADER]: carriedBy(run.networkId) })
   }
 
   private endRun(exchange: Exchange, run: Run, outcome: AttemptOutcome, answer?: Answer): void {
@@ -678,7 +684,10 @@ export class SteamBoost {
     if (result.settled === 'done' && answer) {
       this.settle(exchange)
       this.done++
-      const headers: OutgoingHttpHeaders = { ...answer.headers, [LOOP_HEADER]: run.networkId }
+      const headers: OutgoingHttpHeaders = {
+        ...answer.headers,
+        [LOOP_HEADER]: carriedBy(run.networkId)
+      }
       if (exchange.method === 'GET') headers['content-length'] = answer.body.length
       exchange.res.writeHead(answer.status, headers)
       exchange.res.end(exchange.method === 'GET' ? answer.body : undefined)
