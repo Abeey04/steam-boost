@@ -179,6 +179,13 @@ function compareVersions(a, b) {
 }
 
 /** JSON with keys sorted, so two objects compare by what they hold, not the order it's written in. */
+/** Whether settings still hold everything a person had set. A newer version may add its own. */
+function keepsSeeded(settings) {
+  return Object.entries(SEEDED_SETTINGS).every(
+    ([key, value]) => canonical(settings?.[key]) === canonical(value)
+  )
+}
+
 function canonical(value) {
   return JSON.stringify(value, (_key, item) =>
     item && typeof item === 'object' && !Array.isArray(item)
@@ -783,7 +790,7 @@ async function updateScenario(options) {
 
     await step('Settings and the hosts-file line survived', async () => {
       const settings = JSON.parse(readFileSync(join(userDataDir(), 'settings.json'), 'utf8'))
-      if (canonical(settings) !== canonical(SEEDED_SETTINGS)) {
+      if (!keepsSeeded(settings)) {
         throw new Error(`settings.json changed: ${JSON.stringify(settings)}`)
       }
       if (readHosts() !== hostsBeforeRestart)
@@ -794,7 +801,7 @@ async function updateScenario(options) {
     await step(`The updated app's window (a fresh start with DevTools)`, async () => {
       await startApp(found)
       const state = await checkWindow('updated', newVersion)
-      if (state && canonical(state.settings) !== canonical(SEEDED_SETTINGS)) {
+      if (state && !keepsSeeded(state.settings)) {
         throw new Error(`The window shows other settings: ${JSON.stringify(state.settings)}`)
       }
     })
