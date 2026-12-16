@@ -1,4 +1,5 @@
-/* Steam Boost's website: one page. The look (typeface, colours, buttons) is theme.css, which the
+/* Steam Boost's website: the landing page and a few short pages (troubleshooting, how it works,
+   changelog, Steam Deck and Linux). The look (typeface, colours, buttons) is theme.css, which the
    app shares; this lays the page out. Mobile first: one column, more from 640, 860 and 960px. */
 
 html {
@@ -404,6 +405,18 @@ h1 {
 .app-share span {
   border-radius: 3px;
   background: var(--c);
+}
+
+.app-share .share-70 {
+  flex: 70;
+}
+
+.app-share .share-30 {
+  flex: 30;
+}
+
+.app-meter .meter-70 {
+  width: 70%;
 }
 
 .app-legend {
@@ -1109,6 +1122,11 @@ h3 {
     align-items: start;
   }
 
+  .footer-brand {
+    grid-row: span 2;
+  }
+
+  .footer-pages,
   .footer-links {
     justify-content: flex-end;
   }
@@ -1127,9 +1145,392 @@ h3 {
   padding-block: 96px 120px;
 }
 
+.missing-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .missing p {
   max-width: 52ch;
   color: var(--text-2);
+}
+
+/* The route: the logo's three lines joining into the green one. A rule under a page's heading. */
+
+.rule {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  height: 36px;
+  overflow: visible;
+}
+
+.rule path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.rule .r-wifi {
+  stroke: var(--wifi);
+  stroke-width: 4;
+}
+
+.rule .r-phone {
+  stroke: var(--phone);
+  stroke-width: 3;
+}
+
+.rule .r-eth {
+  stroke: var(--ethernet);
+  stroke-width: 3;
+}
+
+.rule .r-steam {
+  stroke: var(--brand-line);
+  stroke-width: 7;
+}
+
+.hero-rule {
+  padding-bottom: 8px;
+}
+
+.hero-rule .rule {
+  max-width: none;
+  height: 44px;
+}
+
+/* Header links to the other pages, and the current one */
+
+.nav a[aria-current='page'] {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 8px;
+  text-decoration-color: var(--brand-line);
+}
+
+.footer-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+}
+
+.footer-pages a {
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.footer-pages a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+/* The pages that aren't the landing page: a heading, then text beside a contents list */
+
+.page-head {
+  display: grid;
+  gap: 18px;
+  justify-items: start;
+  padding-block: 56px 28px;
+}
+
+.page-head h1 {
+  max-width: 22ch;
+  font-size: clamp(32px, 4vw, 46px);
+}
+
+.page-head .lede {
+  max-width: 58ch;
+}
+
+.doc {
+  display: grid;
+  gap: 32px;
+  padding-block: 24px 96px;
+}
+
+.toc {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  font-size: 15px;
+}
+
+.toc b {
+  margin-bottom: 6px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 650;
+  font-stretch: var(--wide);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.toc a {
+  padding: 4px 0;
+  color: var(--text-2);
+  text-decoration: none;
+}
+
+.toc a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.prose {
+  display: grid;
+  gap: 18px;
+  max-width: 72ch;
+  min-width: 0;
+  color: var(--text-2);
+}
+
+.prose h2 {
+  margin-top: 36px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+  font-size: clamp(24px, 2.6vw, 30px);
+}
+
+.prose h2:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.prose h3 {
+  margin-top: 10px;
+  color: var(--text);
+  font-size: 18px;
+}
+
+.prose b,
+.prose strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.prose ul,
+.prose ol {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 24px;
+}
+
+.prose pre {
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--text);
+  font: 400 14px/1.55 var(--mono);
+}
+
+.prose pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+  overflow-wrap: normal;
+}
+
+.prose .note {
+  padding: 14px 18px;
+  border-left: 4px solid var(--brand-line);
+  border-radius: 0 var(--radius-s) var(--radius-s) 0;
+  background: var(--surface);
+}
+
+.prose .note.caution {
+  border-left-color: var(--warn);
+}
+
+.prose .next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.prose dl {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.prose dt {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.prose dd {
+  margin: 0;
+}
+
+/* The changelog: a release is a heading, its date-less summary and its list. */
+
+.release {
+  display: grid;
+  gap: 14px;
+}
+
+.release + .release {
+  margin-top: 20px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+}
+
+.release h2 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.release .tag {
+  margin-left: 8px;
+}
+
+@media (min-width: 960px) {
+  .doc:not(.doc-single) {
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 64px;
+  }
+
+  .toc {
+    position: sticky;
+    top: 96px;
+    align-self: start;
+  }
+}
+
+/* The live demo: the app's own window, loaded when asked for. Not shown on a phone. */
+
+.demo-section {
+  display: none;
+}
+
+@media (min-width: 760px) {
+  .demo-section {
+    display: block;
+  }
+}
+
+.demo {
+  display: grid;
+  gap: 32px;
+  align-items: start;
+}
+
+.demo-steps {
+  display: grid;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: demo;
+}
+
+.demo-steps li {
+  position: relative;
+  padding-left: 48px;
+  color: var(--text-2);
+  counter-increment: demo;
+}
+
+.demo-steps li::before {
+  content: counter(demo);
+  position: absolute;
+  top: -1px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 4px solid var(--brand-line);
+  border-radius: 50%;
+  color: var(--brand-text);
+  font-size: 13px;
+  font-weight: 800;
+  font-stretch: var(--wide);
+}
+
+.demo-steps b {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.demo-frame {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  padding: clamp(16px, 3vw, 32px);
+  border-radius: var(--radius-l);
+  background: var(--surface-2);
+}
+
+.demo-frame iframe {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: 820px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: var(--shadow-2);
+}
+
+.demo-start {
+  display: grid;
+  gap: 14px;
+  place-items: center;
+  align-content: center;
+  width: 100%;
+  min-height: 320px;
+  text-align: center;
+}
+
+.demo-frame figcaption {
+  color: var(--text-3);
+  font-size: 14px;
+  text-align: center;
+}
+
+@media (min-width: 1000px) {
+  .demo {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 64px;
+  }
+}
+
+/* Forced colours: lines that carry meaning keep their weight in the system's colours. */
+
+@media (forced-colors: active) {
+  .rule path {
+    stroke: CanvasText;
+  }
+
+  .route::before,
+  .app-share span,
+  .app-meter span {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .demo-frame iframe,
+  .window {
+    border-color: CanvasText;
+  }
 }
 
 /* On a phone the main button sends the page on to a PC (site.js), so it's a real button. */

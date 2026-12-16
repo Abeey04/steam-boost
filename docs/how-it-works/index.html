@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>How Steam Boost works: a Steam cache that uses every connection</title>
+    <meta
+      name="description"
+      content="Steam Boost is a LAN cache for Steam on your own PC. It splits each download across your connections piece by piece, and Steam checks every piece, so it can&#x27;t change a game."
+    />
+    <link rel="canonical" href="https://abeey04.github.io/steam-boost/how-it-works/" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Steam Boost" />
+    <meta property="og:url" content="https://abeey04.github.io/steam-boost/how-it-works/" />
+    <meta
+      property="og:title"
+      content="How Steam Boost works: a Steam cache that uses every connection"
+    />
+    <meta
+      property="og:description"
+      content="Steam Boost is a LAN cache for Steam on your own PC. It splits each download across your connections piece by piece, and Steam checks every piece, so it can&#x27;t change a game."
+    />
+    <meta property="og:image" content="https://abeey04.github.io/steam-boost/assets/og.png?v=2" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Steam Boost's window downloading over Wi-Fi and a phone at 8.4 MB/s together, beside the words: Every connection you have, on one Steam download."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0d11" media="(prefers-color-scheme: dark)" />
+    <link
+      rel="preload"
+      href="../fonts/archivo-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="../theme.css" />
+    <link rel="stylesheet" href="../styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Steam Boost",
+            "item": "https://abeey04.github.io/steam-boost/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "How it works",
+            "item": "https://abeey04.github.io/steam-boost/how-it-works/"
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <div class="container header-row">
+        <a class="brand" href="../" aria-label="Steam Boost, home">
+          <img src="../favicon.svg" width="28" height="28" alt="" />
+          <span>Steam Boost</span>
+        </a>
+        <nav class="nav" aria-label="Pages">
+          <a href="../how-it-works/" aria-current="page">How it works</a>
+          <a href="../troubleshooting/">Troubleshooting</a>
+          <a href="../changelog/">Changelog</a>
+          <a href="https://github.com/Abeey04/steam-boost">GitHub</a>
+        </nav>
+        <a class="btn btn-small btn-primary header-cta" href="../#download">Download</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <div class="container page-head">
+        <p class="eyebrow">How it works</p>
+        <h1>A Steam cache that fetches over every connection.</h1>
+        <p class="lede">
+          For the technically curious: what Steam does, what Steam Boost does in between, and why a
+          game can’t be changed on the way.
+        </p>
+        <svg class="rule" viewBox="0 0 640 36" preserveAspectRatio="none" aria-hidden="true">
+          <path class="r-wifi" d="M0 6 H150 C230 6 230 18 310 18 H640" />
+          <path class="r-eth" d="M0 18 H310" />
+          <path class="r-phone" d="M0 30 H150 C230 30 230 18 310 18" />
+          <path class="r-steam" d="M310 18 H640" />
+        </svg>
+      </div>
+      <div class="container doc">
+        <nav class="toc" aria-label="On this page">
+          <b>On this page</b>
+          <a href="#cache">The cache Steam looks for</a>
+          <a href="#chunks">Pieces of a megabyte</a>
+          <a href="#binding">One connection each</a>
+          <a href="#safety">Why it can't change a game</a>
+          <a href="#listens">What it listens on</a>
+          <a href="#limits">What it can't do</a>
+          <a href="#tests">How it's tested</a>
+        </nav>
+        <div class="prose">
+          <h2 id="cache">The cache Steam already looks for</h2>
+          <p>
+            Steam can download through a cache on your local network, a feature it has for LAN
+            parties (<a
+              href="https://lancache.net/news/2020/01/14/steam-client-now-supports-lancache/"
+              >lancache.net</a
+            >
+            describes it). When Steam starts, it looks up <code>lancache.steamcontent.com</code>. If
+            that name points at a private address, Steam sends its content requests there over plain
+            HTTP, on port 80, naming the real content server in the <code>Host</code> header, and
+            falls back to its own servers whenever the cache can't help.
+          </p>
+          <p>
+            Steam Boost is that cache, running on your own PC, and it caches nothing. Setup adds one
+            line to your hosts file, <code>127.0.0.1 lancache.steamcontent.com</code>, so the cache
+            Steam finds is Steam Boost. The line is the only change outside the app, and Undo setup
+            takes it out. Steam only looks as it starts, which is why setup restarts it.
+          </p>
+
+          <h2 id="chunks">Pieces of about a megabyte</h2>
+          <p>
+            Steam asks for a game in chunks of about a megabyte, many at a time. Steam Boost
+            receives each request and decides which connection fetches it from the real content
+            server. It judges from what it has seen of each connection: its speed, its latency and
+            its backlog of requests already on it. The chunk goes to the one that will finish it
+            soonest.
+          </p>
+          <ul>
+            <li>
+              <b>A slow connection carries its share</b> without holding up the fast one, because a
+              chunk goes to whichever connection is expected to finish it first, backlog included.
+            </li>
+            <li>
+              <b>A connection that keeps failing is rested</b> for a while, and tried again later.
+            </li>
+            <li>
+              <b>A straggler is raced.</b> A chunk that's lagging is requested again on another
+              connection.
+            </li>
+            <li>
+              <b>A daily cap</b> on a connection, such as a phone's mobile data, takes it out of the
+              rotation for the rest of the day.
+            </li>
+          </ul>
+          <p>
+            Where it lives in the source: the cache Steam talks to is
+            <a href="https://github.com/Abeey04/steam-boost/blob/main/src/main/steam/steamBoost.ts"
+              ><code>steamBoost.ts</code></a
+            >, and the choice of connection is
+            <a href="https://github.com/Abeey04/steam-boost/blob/main/src/main/steam/dispatcher.ts"
+              ><code>dispatcher.ts</code></a
+            >.
+          </p>
+
+          <h2 id="binding">One connection each, by address</h2>
+          <p>
+            Each connection is used by binding the sockets that fetch a chunk to that adapter's
+            address (on Linux, to the device itself). That's how
+            <a href="https://github.com/anmolkapil/plexo">Plexo</a> splits a file across
+            connections, and Steam Boost's networking code comes from it. It doesn't depend on which
+            connection Windows prefers for everything else, which is why a phone can carry its share
+            even when Windows would send all other traffic over Wi-Fi.
+          </p>
+          <p>
+            If Steam ever talks HTTPS to the cache (reported on Linux and the Steam Deck), Steam
+            Boost listens on port 443 too, and passes each connection through to the server it
+            names, over one of the connections, the way LANCache does. It never decrypts it.
+          </p>
+
+          <h2 id="safety">Why it can't change a game</h2>
+          <p>
+            Chunks arrive encrypted with the game's depot key, and Steam checks each against its
+            checksum, so nothing Steam Boost does can change a game: a bad chunk would be rejected,
+            never installed. If Steam Boost stops, Steam goes back to its own servers.
+          </p>
+
+          <h2 id="listens">What it listens on, and who it talks to</h2>
+          <ul>
+            <li>
+              It listens on 127.0.0.1, ports 80 and 443, where only your PC can reach it. Use my LAN
+              address, in Settings, moves it to your PC's LAN address for a Steam that won't take
+              loopback.
+            </li>
+            <li>
+              Besides Steam's own downloads, it contacts GitHub, to see if there's a newer version.
+              There's no account and no tracking, and its settings and logs stay on your PC.
+            </li>
+            <li>
+              On Windows, which of your connections reach the internet is read from the routing
+              table (<code>route print</code>). Adapters for virtual machines, containers and VPNs
+              stay off unless you switch one on.
+            </li>
+          </ul>
+
+          <h2 id="limits">What it can't do</h2>
+          <ul>
+            <li>
+              <b>Make one line faster.</b> It adds connections together. Wi-Fi and Ethernet to the
+              same router are one line, so they add nothing.
+            </li>
+            <li>
+              <b>Beat Steam's own limits.</b> A bandwidth limit set in Steam still applies, and so
+              does a slow disk while Steam installs. The <a href="../#speed">calculator</a> on the
+              home page gives an estimate that assumes the disk keeps up; real downloads land a
+              little under the sum.
+            </li>
+            <li>
+              <b>Work if Steam doesn't use a cache.</b> Some Steam builds don't take one on
+              loopback, and Steam on Linux and the Steam Deck uses them unreliably. See
+              <a href="../troubleshooting/">Troubleshooting</a> and
+              <a href="../steam-deck/">Steam Deck and Linux</a>.
+            </li>
+          </ul>
+
+          <h2 id="tests">How it's tested</h2>
+          <p>
+            The engine is tested against a mock content server and a client that downloads the way
+            Steam does through a cache, through the app's own pieces. It has also worked with the
+            real Steam client on Windows. It's still an early release, and a reply in
+            <a href="https://github.com/Abeey04/steam-boost/discussions/2">Speed reports</a>,
+            working or not, is the most useful thing you can send. The code is MIT-licensed, on
+            <a href="https://github.com/Abeey04/steam-boost">GitHub</a>.
+          </p>
+          <h3>Thanks</h3>
+          <p>
+            <a href="https://github.com/anmolkapil/plexo">Plexo</a> by Anmol Kapil for the
+            networking code and the idea. <a href="https://lancache.net">lancache.net</a>,
+            <a href="https://github.com/SteamRE/SteamKit">SteamKit2</a> and
+            <a href="https://github.com/tpill90/steam-lancache-prefill">steam-lancache-prefill</a>
+            for how Steam finds and talks to a cache.
+          </p>
+        </div>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="../">
+            <img src="../favicon.svg" width="24" height="24" alt="" />
+            <span>Steam Boost</span>
+          </a>
+          <p>
+            Free software under the MIT License, built on networking code from
+            <a href="https://github.com/anmolkapil/plexo">Plexo</a> by Anmol Kapil.
+          </p>
+        </div>
+        <nav class="footer-pages" aria-label="Pages">
+          <a href="../how-it-works/">How it works</a>
+          <a href="../troubleshooting/">Troubleshooting</a>
+          <a href="../changelog/">Changelog</a>
+          <a href="../steam-deck/">Steam Deck and Linux</a>
+        </nav>
+        <nav class="footer-links" aria-label="Project">
+          <a href="https://github.com/Abeey04/steam-boost">Source on GitHub</a>
+          <a href="https://github.com/Abeey04/steam-boost/releases">Releases</a>
+          <a href="https://github.com/Abeey04/steam-boost/issues">Report a problem</a>
+          <a href="https://github.com/Abeey04/steam-boost/blob/main/LICENSE">License</a>
+        </nav>
+        <p class="footer-legal">
+          Steam Boost isn't affiliated with Valve Corporation. Steam and the Steam logo are
+          trademarks of Valve Corporation.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
