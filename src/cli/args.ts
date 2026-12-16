@@ -9,7 +9,10 @@ export interface Args {
 
 /** Flags followed by a value: `--cap "Ethernet 3=2GB"` as well as `--cap="Ethernet 3=2GB"`. */
 const TAKES_VALUE = new Set(['networks', 'address', 'cap'])
+const SWITCHES = new Set(['hosts', 'no-https', 'lan', 'verbose', 'version', 'help'])
 
+/** Throws on anything it doesn't know. Passed over in silence, a mistyped `--caps "Phone=2GB"` or
+ * `-cap` would mean no cap at all, and a phone bill. */
 export function parseArgs(argv: string[]): Args {
   const flags = new Map<string, string | true>()
   const positional: string[] = []
@@ -23,6 +26,9 @@ export function parseArgs(argv: string[]): Args {
     const body = arg.slice(2)
     const eq = body.indexOf('=')
     const name = eq < 0 ? body : body.slice(0, eq)
+    if (!TAKES_VALUE.has(name) && !SWITCHES.has(name)) {
+      throw new Error(`There is no --${name}. "steam-boost-cli help" lists what there is.`)
+    }
     const next = argv[i + 1]
     if (eq >= 0) flags.set(name, body.slice(eq + 1))
     else if (TAKES_VALUE.has(name) && next !== undefined && !next.startsWith('--')) {
@@ -30,12 +36,21 @@ export function parseArgs(argv: string[]): Args {
       i++
     } else flags.set(name, true)
   }
-  return { command: positional[0] ?? 'help', rest: positional.slice(1), flags }
+  const [command = 'help', ...rest] = positional
+  const stray = rest[command === 'hosts' ? 1 : 0]
+  if (stray !== undefined) {
+    throw new Error(
+      `"${stray}" isn't part of a flag. Flags start with two dashes, and a value with a space in it goes in quotes.`
+    )
+  }
+  return { command, rest, flags }
 }
 
+/** A flag's value. Given without one, it's a mistake: `--networks` alone would mean all of them. */
 export function flag(args: Args, name: string): string | undefined {
   const value = args.flags.get(name)
-  return typeof value === 'string' ? value : undefined
+  if (value === true || value === '') throw new Error(`--${name} needs a value after it.`)
+  return value
 }
 
 // Binary units, as the live table shows them (gb() in cli.ts). A bare number is GB.

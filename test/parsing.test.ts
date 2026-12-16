@@ -305,6 +305,19 @@ test('flags take a value after a space or an "=", and a --cap value keeps its ow
   // A flag that wants a value but is followed by another flag is left without one.
   assert.equal(parseArgs(['start', '--cap', '--hosts']).flags.get('cap'), true)
   assert.equal(parseArgs([]).command, 'help')
+  // Nothing is passed over in silence: each of these would start without the cap, or with more
+  // networks than were meant.
+  for (const argv of [
+    ['start', '--caps', 'Phone=2GB'],
+    ['start', '-cap', 'Phone=2GB'],
+    ['start', '--networks', 'Wi-Fi,', 'Phone'],
+    ['hosts', 'on', 'off']
+  ]) {
+    assert.throws(() => parseArgs(argv), argv.join(' '))
+  }
+  assert.throws(() => flag(parseArgs(['start', '--networks']), 'networks'))
+  assert.throws(() => flag(parseArgs(['start', '--cap=']), 'cap'))
+  assert.deepEqual(parseArgs(['hosts', 'on', '--address', 'lan']).rest, ['on'])
 })
 
 test('sizes read the way people write them, in the units the live table shows', () => {
