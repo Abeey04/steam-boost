@@ -13,6 +13,7 @@ import { createSocket } from 'node:dgram'
 import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { NetworkInterfaceInfo } from '../src/shared/network'
+import { SteamBoost, type SteamBoostOptions } from '../src/main/steam/steamBoost'
 import { STEAM_USER_AGENT } from '../src/main/steam/steamHosts'
 
 // A stand-in for Steam's side of things: a content server, reachable over "networks" that are
@@ -484,3 +485,35 @@ export async function runSteamClient({
   result.bytesPerSec = result.bytes / ((performance.now() - startedAt) / 1000)
   return result
 }
+
+// The two internet connections most tests use, and a boost that uses them.
+
+export const fibre = loopbackNetwork('fibre', '127.0.0.2')
+export const phone = loopbackNetwork('phone', '127.0.0.3')
+export const FIBRE: Link = { bytesPerSec: 6 * MB, latencyMs: 20 }
+export const PHONE: Link = { bytesPerSec: 2 * MB, latencyMs: 60 }
+
+export async function startBoost(
+  cdn: { port: number; tlsPort?: number | null },
+  networks: () => NetworkInterfaceInfo[],
+  options: Partial<SteamBoostOptions> = {}
+): Promise<{ boost: SteamBoost; port: number; tlsPort: number | null }> {
+  const boost = new SteamBoost({
+    address: '127.0.0.1',
+    httpPort: 0,
+    tlsPort: null,
+    networks,
+    upstreamHttpPort: cdn.port,
+    upstreamTlsPort: cdn.tlsPort ?? undefined,
+    resolveHost: async () => [{ address: '127.0.0.1', family: 4 }],
+    stallTimeoutMs: 1500,
+    ...options
+  })
+  await boost.start()
+  const { http, tls } = boost.listening()
+  const portOf = (where: string | null): number | null =>
+    where ? Number(where.split(':').pop()) : null
+  return { boost, port: portOf(http)!, tlsPort: portOf(tls) }
+}
+
+export const mbps = (bytesPerSec: number): string => `${(bytesPerSec / MB).toFixed(2)} MB/s`
