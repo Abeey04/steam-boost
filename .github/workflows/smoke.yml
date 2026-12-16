@@ -68,6 +68,7 @@ jobs:
           npm run build
           npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version="$version"
           mkdir -p new && cp dist/steam-boost-setup-x64.exe dist/steam-boost-setup-x64.exe.blockmap dist/latest.yml new/
+          ls -l old new
 
       - name: Download the release build
         if: inputs.artifact != ''
