@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
+import { isIP } from 'node:net'
 import { promisify } from 'node:util'
 import type { NetworkInterfaceInfo } from '../../shared/network'
 
@@ -34,18 +35,34 @@ export function parseNetstatDefaults(text: string): string[] {
   return [...devices]
 }
 
+/** One of Windows' ways out: the adapter it leaves by, by its address. */
+export interface DefaultRoute {
+  address: string
+  /** The router; null for a VPN, whose route goes straight out of its adapter. */
+  gateway: string | null
+  /** Windows takes the lowest. */
+  metric: number
+}
+
 /** `route print -4` on Windows: under Active Routes, "0.0.0.0  0.0.0.0  192.168.1.1  192.168.1.23
- * 35" is a default route, the fourth column the address of the adapter it leaves by. Only the
- * numbers are read, so it works in any language. (Persistent routes have no such column.) */
-export function parseRoutePrint(text: string): string[] {
-  const addresses = new Set<string>()
+ * 35" is a default route: its router, the address of the adapter it leaves by, and its metric. A
+ * route with no router says so in Windows' language ("On-link", "Auf Verbindung"); the rest is
+ * numbers. (Persistent routes have no adapter.) */
+export function parseDefaultRoutes(text: string): DefaultRoute[] {
+  const routes: DefaultRoute[] = []
   for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+\S+\s+(\d{1,3}(?:\.\d{1,3}){3})\s+\d+\s*$/.exec(
-      line
-    )
-    if (match) addresses.add(match[1])
+    const match =
+      /^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\S.*?)\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\d+)\s*$/.exec(line)
+    if (!match) continue
+    const [, gateway, address, metric] = match
+    routes.push({ address, gateway: isIP(gateway) ? gateway : null, metric: Number(metric) })
   }
-  return [...addresses]
+  return routes
+}
+
+/** The addresses of the adapters Windows has a default route by. */
+export function parseRoutePrint(text: string): string[] {
+  return [...new Set(parseDefaultRoutes(text).map((route) => route.address))]
 }
 
 /** Network ids (Node's interface names) with a default route, or null when it can't be told.

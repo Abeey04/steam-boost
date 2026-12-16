@@ -1,5 +1,8 @@
 // The networks the OS reports (main/network/interfaces.ts), as the app passes them around.
 
+/** 'usb' is a phone tethered over USB, or a mobile modem: a line with a data plan of its own. A USB
+ * Ethernet adapter is 'ethernet', except on Linux, whose names don't tell the two apart. 'bridge'
+ * has no line of its own. */
 export type NetworkInterfaceKind = 'wifi' | 'usb' | 'ethernet' | 'bridge' | 'other'
 export type IpFamily = 4 | 6
 
@@ -25,4 +28,6 @@ export interface NetworkInterfaceInfo {
   /** For a virtual machine, a container or a VPN (main/network/names.ts): off until switched on. */
   virtual?: boolean
   mac?: string
+  /** The OS's number for it, which a change to its settings names it by (windowsPolicy.ts). */
+  index?: number
 }

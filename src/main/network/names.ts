@@ -1,19 +1,62 @@
-import type { NetworkInterfaceInfo } from '../../shared/network'
+import type { NetworkInterfaceInfo, NetworkInterfaceKind } from '../../shared/network'
 
 // What the window calls each network. The OS names them after their adapters ("Ethernet 3" is
 // how Windows shows a phone tethered over USB); people know them by what they plugged in.
 
 const IPHONE = /iphone|ipad|apple mobile device/i
-/** Android's USB tethering: RNDIS, as Windows describes it, or the newer NCM. */
-const ANDROID = /remote ndis|rndis|internet sharing|android/i
+/** Android's USB tethering: RNDIS, which Windows names in its own language ("基于远程 NDIS 的 Internet
+ * 共享设备"), or the newer NCM. The "(NDIS 6.30)" some names end in is only a driver's version. */
+const ANDROID = /ndis(?!\s*\d)|usbncm|internet sharing|android/i
+/** A mobile modem, built in or on a stick: a line with a data plan of its own, as a phone is. */
+const MODEM = /mobile broadband|\bwwan\b|\blte\b|\b5g (modem|module|solution)/i
+const WIRED = /ethernet|\blan\b|\bgbe\b|gigabit/i
+/** The Windows drivers phones use, named the same in every language: usbrndis6, UsbNcm, Netaapl. */
+const PHONE_DRIVER = /^(usbrndis|usb_rndis|rndis|usbncm|netaapl)/i
 
 /** Adapters for virtual machines, containers and VPNs, from what Windows calls them (WSL and
- * Hyper-V switches, VirtualBox, VMware, TAP, WireGuard, Tailscale, ZeroTier, …). */
+ * Hyper-V switches, VirtualBox, VMware, TAP, WireGuard, Tailscale, ZeroTier, …). Not "Microsoft
+ * Hyper-V Network Adapter", which is how Windows inside a virtual machine sees its one line. */
 const VIRTUAL_DESCRIPTION =
-  /hyper-v|virtualbox|vmware|parallels|docker|wsl|tap-windows|\btap\b|wintun|wireguard|tailscale|zerotier|openvpn|nordlynx|mullvad|proton ?vpn|hamachi|radmin|anyconnect|globalprotect|pangp|fortinet|forticlient|npcap|loopback|virtual (ethernet|adapter|miniport|port)|tunnel|\bvpn\b/i
+  /hyper-v(?! network adapter)|virtualbox|vmware|parallels|docker|wsl|\btap\b|\btun\b|windtun|wintun|wireguard|tailscale|zerotier|nordlynx|mullvad|hamachi|radmin|anyconnect|globalprotect|pangp|fortinet|forticlient|zscaler|sonicwall|netextender|private internet access|data escort|npcap|loopback|virtual (ethernet|adapter|miniport|port|network|nic)|tunnel|vpn/i
 /** The same on macOS and Linux, from the device's name: utun0, wg0, docker0, vboxnet0, … */
 const VIRTUAL_DEVICE =
   /^(utun|ipsec|tun|tap|wg|tailscale|zt|docker|br-|veth|virbr|vboxnet|vmnet|lxcbr|lxdbr|cni|flannel|podman|awdl|llw|anpi|vethernet)/i
+
+const wordsFor = (iface: Pick<NetworkInterfaceInfo, 'displayName' | 'description'>): string =>
+  `${iface.description ?? ''} ${iface.displayName}`
+
+/** What kind of network an adapter is, from what Windows or macOS calls it and, on Windows, its
+ * interface type (.NET's NetworkInterfaceType) and its driver. 'usb' is a phone or a mobile modem,
+ * never a USB Ethernet adapter or dock, which is Ethernet like any other. */
+export function classifyAdapter(
+  description: string,
+  { type = null, service = null }: { type?: number | null; service?: string | null } = {}
+): NetworkInterfaceKind {
+  if (PHONE_DRIVER.test(service ?? '') || IPHONE.test(description) || ANDROID.test(description))
+    return 'usb'
+  // Before Wi-Fi: "Dell Wireless 5811e … 4G LTE Mobile Broadband Card" is a modem.
+  if (type === 243 || type === 244 || MODEM.test(description)) return 'usb'
+  if (type === 71 || /wi-?fi|wireless|wlan|802\.11|airport/i.test(description)) return 'wifi'
+  if (/bluetooth/i.test(description) || /^bthpan$/i.test(service ?? '')) return 'other'
+  // macOS's bridges have no line of their own. One on Windows has taken over its adapters' address
+  // and way out, so it's the line.
+  if (/bridge/i.test(description)) return type === null ? 'bridge' : 'ethernet'
+  if (WIRED.test(description)) return 'ethernet'
+  return type === 6 && !VIRTUAL_DESCRIPTION.test(description) ? 'ethernet' : 'other'
+}
+
+/** Whether `iface` is a phone or a mobile modem: on mobile data, so metered unless something says
+ * otherwise. Linux names a USB Ethernet adapter just like a phone and describes neither, so there
+ * it's only a yes when the name settles it. */
+export function isTether(
+  iface: Pick<NetworkInterfaceInfo, 'kind' | 'displayName' | 'description' | 'virtual'>
+): boolean {
+  if (iface.virtual) return false
+  const words = wordsFor(iface)
+  if (IPHONE.test(words) || ANDROID.test(words) || MODEM.test(words)) return true
+  // Told by its driver. (Not by the name it goes by: Windows calls a phone "Ethernet 3".)
+  return iface.kind === 'usb' && iface.description !== undefined && !WIRED.test(iface.description)
+}
 
 /** Whether `iface` reaches a virtual machine, a container or a VPN rather than a line of its own.
  * Those start switched off: a VPN with a way to the internet would otherwise carry Steam's
@@ -21,19 +64,23 @@ const VIRTUAL_DEVICE =
 export function isVirtual(
   iface: Pick<NetworkInterfaceInfo, 'device' | 'displayName' | 'description'>
 ): boolean {
-  return (
-    VIRTUAL_DESCRIPTION.test(`${iface.description ?? ''} ${iface.displayName}`) ||
-    VIRTUAL_DEVICE.test(iface.device)
-  )
+  return VIRTUAL_DESCRIPTION.test(wordsFor(iface)) || VIRTUAL_DEVICE.test(iface.device)
+}
+
+/** A Hyper-V switch that shares a real adapter takes over its address and its way out, so it is this
+ * computer's own line. One that only joins virtual machines has no router. */
+export function isSharedSwitch(description: string, gateways: readonly string[]): boolean {
+  return /^hyper-v virtual ethernet/i.test(description) && gateways.length > 0
 }
 
 /** The name to show for `iface` until someone gives it one of their own. */
 export function friendlyName(iface: NetworkInterfaceInfo): string {
   // A WSL or Hyper-V switch says it's Ethernet; its own name ("vEthernet (WSL)") says more.
   if (iface.virtual || isVirtual(iface)) return iface.displayName
-  const text = `${iface.description ?? ''} ${iface.displayName}`
-  if (IPHONE.test(text)) return 'iPhone (USB)'
-  if (ANDROID.test(text)) return 'Phone (USB tethering)'
+  const words = wordsFor(iface)
+  if (IPHONE.test(words)) return 'iPhone (USB)'
+  if (ANDROID.test(words)) return 'Phone (USB tethering)'
+  if (MODEM.test(words)) return 'Mobile broadband'
   if (iface.kind === 'usb') {
     // Linux names a device without saying what it is: there, a tethered phone and a USB
     // Ethernet adapter look alike.

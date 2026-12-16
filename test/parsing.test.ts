@@ -365,14 +365,14 @@ test("Windows' default routes are read from route print, in any language", () =>
     ''
   ].join('\r\n')
   assert.deepEqual(parseRoutePrint(english), ['192.168.1.4', '192.168.42.17'])
-  // A VPN's default route goes out "on-link"; the headers are in German here.
+  // A VPN's default route goes out "on-link", which Windows says in its own language.
   const german = [
     'Aktive Routen:',
     '     Netzwerkziel    Netzwerkmaske          Gateway    Schnittstelle Metrik',
     '          0.0.0.0          0.0.0.0          Auf Verbindung       10.8.0.2     35',
     '          0.0.0.0          0.0.0.0          On-link       10.8.0.6     35'
   ].join('\r\n')
-  assert.deepEqual(parseRoutePrint(german), ['10.8.0.6'])
+  assert.deepEqual(parseRoutePrint(german), ['10.8.0.2', '10.8.0.6'])
 })
 
 test('Linux and macOS default routes are read from the kernel and netstat', () => {
