@@ -382,7 +382,8 @@ test('Linux and macOS default routes are read from the kernel and netstat', () =
     'wlp2s0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0',
     'usb0\t00000000\t812AA8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0'
   ].join('\n')
-  assert.deepEqual(parseProcNetRoute(procNetRoute), ['wlp2s0', 'usb0'])
+  // The phone first: with the lowest metric, it's the one Linux prefers.
+  assert.deepEqual(parseProcNetRoute(procNetRoute), ['usb0', 'wlp2s0'])
   const netstat = [
     'Routing tables',
     '',

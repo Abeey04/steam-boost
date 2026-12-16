@@ -1,6 +1,6 @@
 import { isIP } from 'node:net'
 import type { NetworkInterfaceInfo } from '../../shared/network'
-import { parseDefaultRoutes } from '../steam/defaultRoutes'
+import { isDefaultRoute, parseRoutes } from '../steam/defaultRoutes'
 import { runCommand, type CommandRunner } from './commands'
 
 // Everything Steam Boost asks Windows about its adapters, in one PowerShell process: what each is,
@@ -143,7 +143,7 @@ async function withoutPowerShell(
 ): Promise<WindowsAdapter[]> {
   const [blocks, routes] = await Promise.all([
     run('ipconfig', ['/all']).then(parseIpconfig, () => []),
-    run('route', ['print', '-4']).then(parseDefaultRoutes, () => [])
+    run('route', ['print', '-4']).then(parseRoutes, () => [])
   ])
   return networks.map((network) => {
     const own = addressesOf(network)
@@ -155,7 +155,7 @@ async function withoutPowerShell(
       index: null,
       service: null,
       gateways: routes
-        .filter((route) => own.includes(route.address))
+        .filter((route) => isDefaultRoute(route) && own.includes(route.address))
         .flatMap((route) => route.gateway ?? []),
       dnsServers: block?.dnsServers ?? [],
       cost: null,

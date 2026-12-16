@@ -6,6 +6,7 @@ import { runCommand, type CommandRunner } from '../src/main/network/commands'
 import { parseArp, readConnectionDetails, usableDnsServers } from '../src/main/network/details'
 import { sharedLines, type SharedLine } from '../src/main/network/lines'
 import { parseIpconfig } from '../src/main/network/windowsAdapters'
+import { readDefaultRoutes, vpnInCharge } from '../src/main/steam/defaultRoutes'
 import {
   keepBothConnections,
   keepsOneConnection,
@@ -480,3 +481,80 @@ test(
     assert.equal(errors, '')
   }
 )
+
+// --- The connection everything else uses --------------------------------------------------------
+
+test('a VPN in charge is found, whichever way it takes over', async () => {
+  const vpn = net('VPN', '10.8.0.6', { kind: 'other', virtual: true })
+  const networks = [wifi, cable, phone, vpn]
+  const table = (rows: string[]): string =>
+    [
+      'Active Routes:',
+      'Network Destination        Netmask          Gateway       Interface  Metric',
+      '          0.0.0.0          0.0.0.0      192.168.1.1     192.168.1.23     45',
+      ...rows,
+      '        127.0.0.0        255.0.0.0         On-link         127.0.0.1    331',
+      '      192.168.1.0    255.255.255.0         On-link      192.168.1.23    301',
+      '    192.168.100.0    255.255.255.0         On-link     192.168.100.2    281',
+      '  255.255.255.255  255.255.255.255         On-link      192.168.1.23    301',
+      '===========================================================================',
+      'Persistent Routes:',
+      '  Network Address          Netmask  Gateway Address  Metric',
+      '          0.0.0.0          0.0.0.0         10.8.0.5       1'
+    ].join('\r\n')
+  const cases: Array<[string, string[], { routed: string[]; main: string; vpn: boolean }]> = [
+    ['no VPN', [], { routed: ['Wi-Fi'], main: 'Wi-Fi', vpn: false }],
+    [
+      'a phone takes over the moment it is plugged in',
+      ['          0.0.0.0          0.0.0.0      10.62.7.201      10.62.7.130     25'],
+      { routed: ['Wi-Fi', 'Ethernet 3'], main: 'Ethernet 3', vpn: false }
+    ],
+    [
+      'a default route of its own, which goes straight out (WireGuard)',
+      ['          0.0.0.0          0.0.0.0         On-link          10.8.0.6      5'],
+      { routed: ['Wi-Fi', 'VPN'], main: 'VPN', vpn: true }
+    ],
+    [
+      "the same in Chinese, whose word for it isn't On-link",
+      ['          0.0.0.0          0.0.0.0            在链路上          10.8.0.6      5'],
+      { routed: ['Wi-Fi', 'VPN'], main: 'VPN', vpn: true }
+    ],
+    [
+      'the internet in two halves (OpenVPN), which win whatever their metric',
+      [
+        '          0.0.0.0        128.0.0.0         10.8.0.5          10.8.0.6    259',
+        '        128.0.0.0        128.0.0.0         10.8.0.5          10.8.0.6    259'
+      ],
+      { routed: ['Wi-Fi'], main: 'VPN', vpn: true }
+    ],
+    [
+      'the internet in pieces, around the local networks',
+      [
+        '        128.0.0.0        224.0.0.0         On-link          10.8.0.6      5',
+        '        192.0.0.0        255.0.0.0         On-link          10.8.0.6      5'
+      ],
+      { routed: ['Wi-Fi'], main: 'VPN', vpn: true }
+    ],
+    [
+      'a VPN that is only for the office',
+      ['         10.0.0.0        255.0.0.0         10.8.0.5          10.8.0.6      5'],
+      { routed: ['Wi-Fi'], main: 'Wi-Fi', vpn: false }
+    ],
+    [
+      'a VPN waiting behind the other connections',
+      ['          0.0.0.0          0.0.0.0         10.8.0.5          10.8.0.6    281'],
+      { routed: ['Wi-Fi', 'VPN'], main: 'Wi-Fi', vpn: false }
+    ]
+  ]
+  for (const [name, rows, expected] of cases) {
+    const routes = await readDefaultRoutes(networks, windows({ route: table(rows) }), 'win32')
+    assert.deepEqual([...(routes?.routed ?? [])].sort(), expected.routed.sort(), name)
+    assert.equal(routes?.main, expected.main, name)
+    assert.equal(vpnInCharge(networks, routes), expected.vpn ? vpn : null, name)
+  }
+  // Offline; and no answer, which is something else: then every network is a candidate.
+  const offline = await readDefaultRoutes(networks, windows({ route: '' }), 'win32')
+  assert.deepEqual(offline, { routed: new Set(), main: null })
+  assert.equal(await readDefaultRoutes(networks, windows({}), 'win32'), null)
+  assert.equal(vpnInCharge(networks, null), null)
+})
