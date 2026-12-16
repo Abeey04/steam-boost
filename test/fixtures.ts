@@ -296,6 +296,28 @@ export async function startMockDns(
   }
 }
 
+/** The first bytes of a TLS connection to `name` (a ClientHello), which is all the boost reads of
+ * one: a test can send anything after them. */
+export function clientHello(name: string): Buffer {
+  const size = (bytes: number, of: number): Buffer => {
+    const out = Buffer.alloc(bytes)
+    out.writeUIntBE(of, 0, bytes)
+    return out
+  }
+  const withSize = (bytes: number, body: Buffer): Buffer =>
+    Buffer.concat([size(bytes, body.length), body])
+  const entry = Buffer.concat([Buffer.from([0]), withSize(2, Buffer.from(name))])
+  const serverName = Buffer.concat([size(2, 0), withSize(2, withSize(2, entry))])
+  const hello = Buffer.concat([
+    Buffer.from([3, 3]),
+    Buffer.alloc(32, 7),
+    Buffer.from([0, 0, 2, 0x13, 0x01, 1, 0]),
+    withSize(2, serverName)
+  ])
+  const handshake = Buffer.concat([Buffer.from([1]), withSize(3, hello)])
+  return Buffer.concat([Buffer.from([0x16, 3, 1]), withSize(2, handshake)])
+}
+
 export interface ScriptedServer {
   port: number
   /** The head of every request so far. */

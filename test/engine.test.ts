@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { request as httpsRequest } from 'node:https'
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -18,6 +20,7 @@ import { STEAM_USER_AGENT } from '../src/main/steam/steamHosts'
 import {
   CDN_HOST,
   MB,
+  clientHello,
   loopbackNetwork,
   runSteamClient,
   startMockCdn,
@@ -517,5 +520,103 @@ test('HTTPS to the cache is passed through to the server it names, over one of t
   } finally {
     await boost.stop()
     await cdn.close()
+  }
+})
+
+test("a request its network's speed limit holds back is neither raced nor given up on", async () => {
+  const half = Buffer.alloc(MB / 2, 'x')
+  const server = await startScriptedServer((socket) => {
+    socket.write(`HTTP/1.1 200 OK\r\nContent-Length: ${MB}\r\n\r\n`)
+    socket.write(half)
+    // Long enough for the fibre to have a speed of its own, which a race would count on.
+    setTimeout(() => socket.write(half), 700)
+  })
+  let waited = false
+  const { boost, port } = await startBoost(server, () => [fibre, phone], {
+    // Longer than a network may be silent, and than a request runs before it's raced.
+    take: (id) => (id === 'phone' && !waited ? ((waited = true), 3500) : 0)
+  })
+  try {
+    const chunk = '/depot/731/chunk/0'
+    const answers = await Promise.all([steamGet(port, chunk), steamGet(port, chunk)])
+    for (const answer of answers) assert.equal(answer.body.length, MB)
+    assert.equal(server.requests.length, 2, 'nothing was fetched twice')
+  } finally {
+    await boost.stop()
+    await server.close()
+  }
+})
+
+/** A server that sends `bytes` to whoever connects, as fast as they're read, then hangs up. */
+async function startSender(
+  bytes: number,
+  host = '127.0.0.1'
+): Promise<{ port: number; sent: () => number; close: () => Promise<void> }> {
+  const sockets = new Set<Socket>()
+  const server = createServer((socket) => {
+    sockets.add(socket)
+    socket.on('error', () => {})
+    socket.once('data', async () => {
+      const piece = Buffer.alloc(64 * 1024, 1)
+      for (let left = bytes; left > 0 && !socket.destroyed; left -= piece.length) {
+        if (!socket.write(piece.subarray(0, left))) await once(socket, 'drain').catch(() => {})
+      }
+      socket.end()
+    })
+  })
+  server.listen(0, host)
+  await once(server, 'listening')
+  const total = (of: (socket: Socket) => number): number =>
+    [...sockets].reduce((sum, socket) => sum + of(socket), 0)
+  return {
+    port: (server.address() as AddressInfo).port,
+    sent: () => total((socket) => socket.bytesWritten - socket.writableLength),
+    close: async () => {
+      for (const socket of sockets) socket.destroy()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  }
+}
+
+/** Connects the way a Steam that talks HTTPS to its cache does, and counts what comes back. */
+async function openTls(port: number): Promise<{ socket: Socket; received: () => number }> {
+  const socket = connect(port, '127.0.0.1')
+  let received = 0
+  socket.on('error', () => {})
+  socket.on('data', (chunk: Buffer) => (received += chunk.length))
+  await once(socket, 'connect')
+  // In two pieces, as a network may deliver it.
+  const hello = clientHello(CDN_HOST)
+  socket.write(hello.subarray(0, 20))
+  await sleep(20)
+  socket.write(hello.subarray(20))
+  return { socket, received: () => received }
+}
+
+test('HTTPS is read no faster than Steam takes it, with a speed limit too', async (t) => {
+  const size = 64 * MB
+  const sender = await startSender(size)
+  let limited = true
+  const { boost, tlsPort } = await startBoost({ port: 1, tlsPort: sender.port }, () => [fibre], {
+    tlsPort: 0,
+    take: () => (limited ? 1 : 0)
+  })
+  try {
+    const { socket, received } = await openTls(tlsPort!)
+    socket.pause()
+    // Once every buffer on the way is full, nothing more is taken in.
+    await sleep(1500)
+    const before = sender.sent()
+    await sleep(1500)
+    const more = sender.sent() - before
+    t.diagnostic(`${(more / MB).toFixed(1)} MB more taken in while Steam read nothing`)
+    assert.ok(more < MB, `${more} bytes`)
+    limited = false
+    socket.resume()
+    await once(socket, 'close')
+    assert.equal(received(), size)
+  } finally {
+    await boost.stop()
+    await sender.close()
   }
 })

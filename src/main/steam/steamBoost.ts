@@ -34,6 +34,7 @@ import {
   rangeLength,
   type Target
 } from './steamHosts'
+import { Hold } from './hold'
 import { readServerName } from './tlsSni'
 
 // Steam Boost's engine: Steam's own downloads, over every network. Nothing can fetch for Steam —
@@ -101,7 +102,8 @@ export interface SteamBoostOptions {
   /** The networks to spread Steam's requests over, as they are now. Asked again every second. */
   networks: () => NetworkInterfaceInfo[]
   /** Told of every byte received over a network; answers how many ms to stop reading for (the
-   * app counts each network's daily usage here, see main/usage.ts). */
+   * app counts each network's daily usage here, see main/usage.ts). A request it keeps waiting
+   * isn't taken for a stalled one, nor raced on another network: it's as fast as it may be. */
   take?: (networkId: string, bytes: number) => number
   /** Takes requests from other computers too, as a LAN cache for them. Off: this computer only. */
   allowLan?: boolean
@@ -157,6 +159,8 @@ interface Run {
   abort: AbortController
   upstream: ClientRequest | null
   stall: NodeJS.Timeout | null
+  /** Running while a speed limit keeps it from being read (SteamBoostOptions.take). */
+  wait: NodeJS.Timeout | null
   done: boolean
 }
 
@@ -219,6 +223,13 @@ export function responseHeaders(headers: IncomingHttpHeaders): OutgoingHttpHeade
     out[name] = value
   }
   return out
+}
+
+function finish(run: Run): void {
+  run.done = true
+  if (run.stall) clearTimeout(run.stall)
+  if (run.wait) clearTimeout(run.wait)
+  run.stall = run.wait = null
 }
 
 function reply(res: ServerResponse, status: number, message = ''): void {
@@ -616,6 +627,7 @@ export class SteamBoost {
       abort: new AbortController(),
       upstream: null,
       stall: null,
+      wait: null,
       done: false
     }
     exchange.runs.set(run.attemptId, run)
@@ -662,25 +674,23 @@ export class SteamBoost {
     const chunks: Buffer[] = []
     let received = 0
     let kept = 0
-    // Reading stops while Steam's connection is full, or a speed limit says to wait; the stall
-    // watchdog stops with it, since neither says anything about the network.
-    let holds = 0
     const arm = (): void => {
       if (run.stall) clearTimeout(run.stall)
       run.stall = setTimeout(() => failed(new Error('stalled')), this.stallMs)
     }
-    const hold = (): void => {
-      if (holds++ === 0) {
+    // The stall watchdog stops with the reading: why it stops says nothing about the network.
+    const hold = new Hold(
+      () => {
         if (run.stall) clearTimeout(run.stall)
         run.stall = null
         upstream.pause()
+      },
+      () => {
+        if (run.done) return
+        arm()
+        upstream.resume()
       }
-    }
-    const release = (): void => {
-      if (--holds > 0 || run.done) return
-      arm()
-      upstream.resume()
-    }
+    )
     const commit = (): void => {
       this.commit(exchange, run, status, responseHeaders(upstream.headers))
       for (const chunk of chunks) exchange.res.write(chunk)
@@ -696,10 +706,7 @@ export class SteamBoost {
       received += chunk.length
       this.dispatcher.onBytes(run.attemptId, chunk.length, this.now())
       if (exchange.committed === run.attemptId) {
-        if (!exchange.res.write(chunk)) {
-          hold()
-          exchange.res.once('drain', release)
-        }
+        if (!exchange.res.write(chunk)) exchange.res.once('drain', hold.add())
       } else if (serverError) {
         // Only passed on if nothing better comes: the start of it is plenty.
         if (kept < ERROR_BODY_BYTES) {
@@ -712,8 +719,8 @@ export class SteamBoost {
       }
       const wait = this.options.take?.(run.networkId, chunk.length) ?? 0
       if (wait > 0) {
-        hold()
-        setTimeout(release, wait)
+        this.dispatcher.noHedges(exchange.jobId)
+        run.wait = setTimeout(hold.add(), wait)
       }
     })
 
@@ -755,9 +762,7 @@ export class SteamBoost {
 
   private endRun(exchange: Exchange, run: Run, outcome: AttemptOutcome, answer?: Answer): void {
     if (run.done) return
-    run.done = true
-    if (run.stall) clearTimeout(run.stall)
-    run.stall = null
+    finish(run)
     if (outcome !== 'ok') run.upstream?.destroy()
     exchange.runs.delete(run.attemptId)
     this.runIndex.delete(run.attemptId)
@@ -824,9 +829,7 @@ export class SteamBoost {
     this.runIndex.delete(attemptId)
     if (!run) return
     exchange.runs.delete(attemptId)
-    run.done = true
-    if (run.stall) clearTimeout(run.stall)
-    run.stall = null
+    finish(run)
     run.abort.abort(abortError())
     run.upstream?.destroy()
   }
@@ -918,9 +921,11 @@ export class SteamBoost {
     }
     client.off('close', onClose)
     let closed = false
+    let wait: NodeJS.Timeout | undefined
     const close = (): void => {
       if (closed) return
       closed = true
+      clearTimeout(wait)
       lane.tunnels--
       client.destroy()
       upstream.destroy()
@@ -932,18 +937,16 @@ export class SteamBoost {
     if (client.destroyed) return close()
     upstream.write(hello)
     client.pipe(upstream)
+    const hold = new Hold(
+      () => upstream.pause(),
+      () => upstream.resume()
+    )
     upstream.on('data', (chunk: Buffer) => {
       lane.tunnelBytes += chunk.length
       lane.tunnelMeter.add(chunk.length)
-      if (!client.write(chunk)) {
-        upstream.pause()
-        client.once('drain', () => upstream.resume())
-      }
-      const wait = this.options.take?.(lane.info.id, chunk.length) ?? 0
-      if (wait > 0) {
-        upstream.pause()
-        setTimeout(() => upstream.resume(), wait)
-      }
+      if (!client.write(chunk)) client.once('drain', hold.add())
+      const ms = this.options.take?.(lane.info.id, chunk.length) ?? 0
+      if (ms > 0) wait = setTimeout(hold.add(), ms)
     })
     upstream.on('end', () => client.end())
     client.resume()
