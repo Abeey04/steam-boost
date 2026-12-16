@@ -18,8 +18,9 @@ import {
   windowsAdapters
 } from '../src/main/network/windowsAdapters'
 
-// What each adapter is: a phone, Wi-Fi, Ethernet or a VPN, from what the OS calls it. The names are
-// the ones the adapters' own drivers give.
+// What each adapter is: a phone, Wi-Fi, Ethernet or a VPN, from what the OS calls it. The names and
+// drivers are out of the driver files that come with Windows, as far as they have them; the rest,
+// VPNs and translated names for the most part, are from memory.
 
 const net = (id: string, more: Partial<NetworkInterfaceInfo> = {}): NetworkInterfaceInfo => ({
   id,
@@ -57,17 +58,19 @@ const WINDOWS_ADAPTERS: Array<
   ['Realtek PCIe GbE Family Controller', 6, 'rt640x64', 'ethernet'],
   ['Realtek Gaming 2.5GbE Family Controller', 6, 'rt25cx21', 'ethernet'],
   ['Intel(R) Ethernet Controller I226-V', 6, 'e2fn', 'ethernet'],
-  ['Intel(R) 82579LM Gigabit Network Connection', 6, 'e1i65x64', 'ethernet'],
-  ['Killer E3100G 2.5 Gigabit Ethernet Controller', 6, 'e2fn', 'ethernet'],
+  ['Intel(R) 82579LM Gigabit Network Connection', 6, 'e1i68x64', 'ethernet'],
+  ['Killer E3100G 2.5 Gigabit Ethernet Controller', 6, 'rt640x64', 'ethernet'],
   ['Marvell AQtion 10Gbit Network Adapter', 6, 'aqnic650', 'ethernet'],
   ['Realtek PCIe GBE Family Controller (NDIS 6.40)', 6, 'rt640x64', 'ethernet'],
+  ['QLogic BCM5709C Gigabit Ethernet (NDIS VBD Client)', 6, 'l2nd0', 'ethernet'],
+  ['Cisco 10GigE BCM57712 (VF nw8 NDIS VBD Client)', 6, 'l2nd0', 'ethernet'],
   ['Realtek USB GbE Family Controller', 6, 'rtux64w10', 'ethernet'],
   ['ASIX USB to Gigabit Ethernet Family Adapter', 6, 'AX88179', 'ethernet'],
-  ['Surface Ethernet Adapter', 6, 'msu64w10', 'ethernet'],
+  ['Surface Ethernet Adapter', 6, 'rtucx21x64', 'ethernet'],
   ['Red Hat VirtIO Ethernet Adapter', 6, 'netkvm', 'ethernet'],
   // Windows inside a virtual machine: its one line. And a team, or a bridge, of real adapters.
   ['Microsoft Hyper-V Network Adapter', 6, 'netvsc', 'ethernet'],
-  ['Microsoft Network Adapter Multiplexor Driver', 6, 'NdisImPlatform', 'ethernet'],
+  ['Microsoft Network Adapter Multiplexor Driver', 6, 'NdisImPlatformMp', 'ethernet'],
   ['MAC Bridge Miniport', 6, 'BridgeMP', 'ethernet'],
   // A phone over Bluetooth, which says it's Ethernet.
   ['Bluetooth Device (Personal Area Network)', 6, 'BthPan', 'other'],
@@ -96,7 +99,7 @@ const WINDOWS_ADAPTERS: Array<
   ['Famatech Radmin VPN Ethernet Adapter', 6, 'RvNetMP60', 'ethernet', 'virtual'],
   ['Cisco AnyConnect Virtual Miniport Adapter for Windows x64', 6, 'vpnva', 'other', 'virtual'],
   ['Fortinet Virtual Ethernet Adapter (NDIS 6.30)', 6, 'ftvnic', 'ethernet', 'virtual'],
-  ['Microsoft KM-TEST Loopback Adapter', 6, 'msloop', 'other', 'virtual']
+  ['Microsoft KM-TEST Loopback Adapter', 6, 'kmloop', 'other', 'virtual']
 ]
 
 test('Windows adapters are told apart by what they say they are, in any language', () => {

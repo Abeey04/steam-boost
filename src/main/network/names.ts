@@ -5,8 +5,9 @@ import type { NetworkInterfaceInfo, NetworkInterfaceKind } from '../../shared/ne
 
 const IPHONE = /iphone|ipad|apple mobile device/i
 /** Android's USB tethering, RNDIS, which Windows names in its own language ("基于远程 NDIS 的
- * Internet 共享设备"). The "(NDIS 6.30)" some names end in is only a driver's version. */
-const ANDROID = /ndis(?!\s*\d)|internet sharing|android/i
+ * Internet 共享设备"). Not in brackets: many Ethernet cards' names end in "(NDIS VBD Client)", or in
+ * "(NDIS 6.30)", their driver's version. */
+const ANDROID = /(?<!\([^)]*)ndis|internet sharing|android/i
 /** What newer Androids use instead. So do some USB Ethernet adapters that need no driver. */
 const NCM = /usbncm/i
 /** A mobile modem, built in or on a stick: a line with a data plan of its own, as a phone is. */
