@@ -343,6 +343,54 @@ test('a streamed answer that breaks halfway fails at once, whichever way it brea
   }
 })
 
+test('an answer that is no answer is fetched again over another network', async () => {
+  const bad: Record<string, (socket: Socket) => void> = {
+    // Node reads these, but throws when asked to send them.
+    'status 99': (socket) => socket.write('HTTP/1.1 099 Odd\r\nContent-Length: 0\r\n\r\n'),
+    'an error page without end': (socket) => {
+      socket.write('HTTP/1.1 503 Busy\r\n\r\n')
+      const more = setInterval(() => socket.write('x'.repeat(20_000)), 5)
+      socket.on('close', () => clearInterval(more))
+    },
+    'fewer bytes than promised': (socket) =>
+      socket.end('HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort'),
+    'chunks that stop': (socket) =>
+      socket.end('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nshort\r\n')
+  }
+  for (const [what, answerBadly] of Object.entries(bad)) {
+    const server = await startScriptedServer((socket) => {
+      if (socket.remoteAddress?.endsWith('127.0.0.2')) answerBadly(socket)
+      else socket.write('HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nwhole')
+    })
+    const { boost, port } = await startBoost(server, () => [fibre, phone])
+    try {
+      const signal = AbortSignal.timeout(3000)
+      const answer = await steamGet(port, '/depot/731/chunk/0', { signal })
+      assert.equal(answer.status, 200, what)
+      assert.equal(answer.body.toString(), 'whole', what)
+      assert.equal(server.requests.length, 2, what)
+    } finally {
+      await boost.stop()
+      await server.close()
+    }
+  }
+})
+
+test('an answer without a body keeps the length it names', async () => {
+  const server = await startScriptedServer((socket) => {
+    socket.write('HTTP/1.1 304 Not Modified\r\nETag: "a"\r\nContent-Length: 1234\r\n\r\n')
+  })
+  const { boost, port } = await startBoost(server, () => [fibre])
+  try {
+    const answer = await steamGet(port, '/depot/731/chunk/0')
+    assert.equal(answer.status, 304)
+    assert.equal(answer.headers['content-length'], '1234')
+  } finally {
+    await boost.stop()
+    await server.close()
+  }
+})
+
 test('heartbeat, loops and requests that are not for Steam', async () => {
   const cdn = await startMockCdn({ links: {}, chunkCount: 1 })
   const { boost, port } = await startBoost(cdn, () => [fibre])

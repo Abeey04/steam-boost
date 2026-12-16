@@ -176,7 +176,8 @@ interface Run {
 interface Answer {
   status: number
   headers: OutgoingHttpHeaders
-  body: Buffer
+  /** Null: it has none (a HEAD's, a 304), and its headers are passed on as they came. */
+  body: Buffer | null
 }
 
 interface Exchange {
@@ -249,6 +250,14 @@ function reply(res: ServerResponse, status: number, message = ''): void {
   const body = Buffer.from(message ? `${message}\n` : '')
   res.writeHead(status, { 'content-type': 'text/plain', 'content-length': body.length })
   res.end(body)
+}
+
+/** Hands Steam an answer held whole. */
+function send(res: ServerResponse, answer: Answer, extra: OutgoingHttpHeaders = {}): void {
+  const { status, headers, body } = answer
+  const length = body ? { 'content-length': body.length } : {}
+  res.writeHead(status, { ...headers, ...length, ...extra })
+  res.end(body ?? undefined)
 }
 
 /** A socket's address, an IPv4 one as IPv4 even when it came in over IPv6. */
@@ -664,7 +673,13 @@ export class SteamBoost {
       return
     }
     run.upstream = upstreamReq
-    const status = upstream.statusCode ?? 502
+    const status = upstream.statusCode ?? 0
+    if (status < 200 || status > 599) {
+      // Not HTTP as anyone speaks it (something on the way answering for the server), and Node
+      // throws when told to pass a status like 99 on.
+      this.log(`${run.networkId}: ${exchange.url.host} answered with status ${status}`)
+      return this.endRun(exchange, run, 'network')
+    }
     const lengthHeader = upstream.headers['content-length']
     const length =
       lengthHeader !== undefined && /^\d+$/.test(lengthHeader) ? Number(lengthHeader) : null
@@ -706,6 +721,14 @@ export class SteamBoost {
         upstream.resume()
       }
     )
+    const refuse = (): void => {
+      exchange.lastError = {
+        status,
+        headers: responseHeaders(upstream.headers),
+        body: bodyless ? null : Buffer.concat(chunks)
+      }
+      this.endRun(exchange, run, 'server')
+    }
     const commit = (): void => {
       this.commit(exchange, run, status, responseHeaders(upstream.headers))
       for (const chunk of chunks) exchange.res.write(chunk)
@@ -728,6 +751,8 @@ export class SteamBoost {
           chunks.push(chunk.subarray(0, ERROR_BODY_BYTES - kept))
           kept += Math.min(chunk.length, ERROR_BODY_BYTES - kept)
         }
+        // Nor is the rest waited for, however much there is.
+        if (kept >= ERROR_BODY_BYTES) return refuse()
       } else {
         chunks.push(chunk)
         if (received > this.bufferLimit) commit()
@@ -750,16 +775,12 @@ export class SteamBoost {
         exchange.res.end()
         return this.endRun(exchange, run, 'ok')
       }
-      const answer: Answer = {
+      if (serverError) return refuse()
+      this.endRun(exchange, run, 'ok', {
         status,
         headers: responseHeaders(upstream.headers),
-        body: Buffer.concat(chunks)
-      }
-      if (serverError) {
-        exchange.lastError = answer
-        return this.endRun(exchange, run, 'server')
-      }
-      this.endRun(exchange, run, 'ok', answer)
+        body: bodyless ? null : Buffer.concat(chunks)
+      })
     })
   }
 
@@ -802,26 +823,12 @@ export class SteamBoost {
     if (result.settled === 'done' && answer) {
       this.settle(exchange)
       this.done++
-      const headers: OutgoingHttpHeaders = {
-        ...answer.headers,
-        [LOOP_HEADER]: carriedBy(run.networkId)
-      }
-      if (exchange.method === 'GET') headers['content-length'] = answer.body.length
-      exchange.res.writeHead(answer.status, headers)
-      exchange.res.end(exchange.method === 'GET' ? answer.body : undefined)
+      send(exchange.res, answer, { [LOOP_HEADER]: carriedBy(run.networkId) })
     } else if (result.settled === 'failed') {
       this.settle(exchange)
       this.failed++
-      const error = exchange.lastError
-      if (error) {
-        exchange.res.writeHead(error.status, {
-          ...error.headers,
-          'content-length': error.body.length
-        })
-        exchange.res.end(exchange.method === 'GET' ? error.body : undefined)
-      } else {
-        reply(exchange.res, 502, 'No network could fetch this.')
-      }
+      if (exchange.lastError) send(exchange.res, exchange.lastError)
+      else reply(exchange.res, 502, 'No network could fetch this.')
     }
     this.pump()
   }
