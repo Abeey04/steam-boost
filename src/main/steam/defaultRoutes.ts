@@ -73,17 +73,6 @@ export function parseRoutes(text: string): Route[] {
 export const isDefaultRoute = (route: Route): boolean =>
   route.destination === '0.0.0.0' && route.mask === '0.0.0.0'
 
-/** The addresses of the adapters Windows has a default route by. */
-export function parseRoutePrint(text: string): string[] {
-  return [
-    ...new Set(
-      parseRoutes(text)
-        .filter(isDefaultRoute)
-        .map((route) => route.address)
-    )
-  ]
-}
-
 const toNumber = (address: string): number =>
   address.split('.').reduce((number, part) => number * 256 + Number(part), 0)
 

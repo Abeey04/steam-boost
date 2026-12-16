@@ -28,9 +28,9 @@ import {
 } from '../src/main/steam/steamHosts'
 import { readServerName } from '../src/main/steam/tlsSni'
 import {
+  isDefaultRoute,
   parseNetstatDefaults,
   parseProcNetRoute,
-  parseRoutePrint,
   parseRoutes
 } from '../src/main/steam/defaultRoutes'
 import { currentDownload, libraryPaths, parseAppManifest, parseVdf } from '../src/main/steam/games'
@@ -365,7 +365,11 @@ test("Windows' default routes are read from route print, in any language", () =>
     '          0.0.0.0          0.0.0.0         10.0.0.1  Default',
     ''
   ].join('\r\n')
-  assert.deepEqual(parseRoutePrint(english), ['192.168.1.4', '192.168.42.17'])
+  const everywhere = { destination: '0.0.0.0', mask: '0.0.0.0' }
+  assert.deepEqual(parseRoutes(english).filter(isDefaultRoute), [
+    { ...everywhere, gateway: '192.168.1.1', address: '192.168.1.4', metric: 40 },
+    { ...everywhere, gateway: '192.168.42.129', address: '192.168.42.17', metric: 25 }
+  ])
   // A VPN's default route goes out "on-link", which Windows says in its own language.
   const german = [
     'Aktive Routen:',
@@ -373,14 +377,10 @@ test("Windows' default routes are read from route print, in any language", () =>
     '          0.0.0.0          0.0.0.0          Auf Verbindung       10.8.0.2     35',
     '          0.0.0.0          0.0.0.0          On-link       10.8.0.6     35'
   ].join('\r\n')
-  assert.deepEqual(parseRoutePrint(german), ['10.8.0.2', '10.8.0.6'])
-  assert.deepEqual(
-    parseRoutes(german).map((route) => [route.gateway, route.metric]),
-    [
-      [null, 35],
-      [null, 35]
-    ]
-  )
+  assert.deepEqual(parseRoutes(german), [
+    { ...everywhere, gateway: null, address: '10.8.0.2', metric: 35 },
+    { ...everywhere, gateway: null, address: '10.8.0.6', metric: 35 }
+  ])
 })
 
 test('Linux and macOS default routes are read from the kernel and netstat', () => {
