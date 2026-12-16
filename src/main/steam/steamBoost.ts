@@ -129,8 +129,6 @@ export interface SteamBoostStats {
 
 interface Lane {
   info: NetworkInterfaceInfo
-  /** Its addresses as they were when its sockets opened: a change means reconnecting. */
-  key: string
   connection: StreamConnection
   /** What it carried before it last started over (see startOver). */
   bytesBefore: number
@@ -225,10 +223,6 @@ function reply(res: ServerResponse, status: number, message = ''): void {
  * ("以太网 3", "Беспроводная сеть"), and Node throws at a header outside Latin-1. */
 function carriedBy(networkId: string): string {
   return encodeURIComponent(networkId)
-}
-
-function addressKey(info: NetworkInterfaceInfo): string {
-  return info.addresses.map((address) => address.address).join(',')
 }
 
 export class SteamBoost {
@@ -405,21 +399,21 @@ export class SteamBoost {
   }
 
   /** Takes up the networks as they are now: new ones join, gone ones leave (what they were
-   * fetching goes to the others), and one with new addresses reconnects. */
+   * fetching goes to the others), and one that lost an address starts over. */
   refreshNetworks(): void {
     const list = this.options.networks()
+    const moved = new Set<string>()
     for (const info of list) {
       const lane = this.lanes.get(info.id)
       if (!lane) {
         this.lanes.set(info.id, this.newLane(info))
         this.log(`network ${info.displayName} (${info.id}) joined`)
       } else {
+        // Sockets are bound to an address, and die with it. One that's only new (Windows gives
+        // IPv6 another temporary address every day) is nothing to them.
+        const has = new Set(info.addresses.map((entry) => entry.address))
+        if (lane.info.addresses.some((entry) => !has.has(entry.address))) moved.add(info.id)
         lane.info = info
-        const key = addressKey(info)
-        if (key !== lane.key) {
-          lane.key = key
-          lane.connection.reconnect()
-        }
       }
     }
     for (const [id, lane] of this.lanes) {
@@ -428,6 +422,7 @@ export class SteamBoost {
       lane.connection.close()
       this.log(`network ${lane.info.displayName} (${id}) left`)
     }
+    if (moved.size > 0) this.startOver(moved)
     for (const attemptId of this.dispatcher.setNetworks(list.map((info) => info.id))) {
       this.stopRun(attemptId)
     }
@@ -438,7 +433,6 @@ export class SteamBoost {
     const id = info.id
     return {
       info,
-      key: addressKey(info),
       connection: new StreamConnection(() => this.lanes.get(id)?.info, {
         timeoutMs: this.options.responseTimeoutMs ?? 15_000,
         connectTimeoutMs: this.options.connectTimeoutMs ?? 8000,

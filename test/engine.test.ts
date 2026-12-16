@@ -22,9 +22,9 @@ import {
   runSteamClient,
   startMockCdn,
   startRelay,
+  startScriptedServer,
   steamGet,
-  type Link,
-  type MockCdn
+  type Link
 } from './fixtures'
 
 // Steam boost end to end, on this computer: a mock content server that holds each loopback
@@ -37,7 +37,7 @@ const FIBRE: Link = { bytesPerSec: 6 * MB, latencyMs: 20 }
 const PHONE: Link = { bytesPerSec: 2 * MB, latencyMs: 60 }
 
 async function startBoost(
-  cdn: MockCdn,
+  cdn: { port: number; tlsPort?: number | null },
   networks: () => NetworkInterfaceInfo[],
   options: Partial<SteamBoostOptions> = {}
 ): Promise<{ boost: SteamBoost; port: number; tlsPort: number | null }> {
@@ -190,6 +190,46 @@ for (const told of [true, false]) {
     }
   })
 }
+
+test('a network whose address changes goes on with the new one, unpunished', async () => {
+  const cdn = await startMockCdn({
+    links: { '127.0.0.2': FIBRE, '127.0.0.3': PHONE, '127.0.0.4': PHONE }
+  })
+  let networks = [fibre, phone]
+  const { boost, port } = await startBoost(cdn, () => networks)
+  try {
+    const run = runSteamClient({ port, ids: cdn.ids, seconds: 5 })
+    await sleep(2000)
+    networks = [fibre, loopbackNetwork('phone', '127.0.0.4')]
+    await sleep(2000)
+    const now = boost.stats().networks.find((network) => network.id === 'phone')!
+    assert.equal(now.resting, false, 'its own change of address is no failure of its')
+    assert.ok((cdn.servedBy.get('127.0.0.4') ?? 0) > MB, 'the new address is used at once')
+    assert.equal((await run).errors, 0)
+  } finally {
+    await boost.stop()
+    await cdn.close()
+  }
+})
+
+test('an address more on a network leaves what it is fetching alone', async () => {
+  const server = await startScriptedServer((socket) => {
+    socket.write('HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nfirst')
+    setTimeout(() => socket.write('-half'), 1800)
+  })
+  let networks = [fibre]
+  const { boost, port } = await startBoost(server, () => networks, { stallTimeoutMs: 5000 })
+  try {
+    const asked = steamGet(port, '/depot/731/chunk/0')
+    await sleep(300)
+    networks = [{ ...fibre, addresses: [...fibre.addresses, { address: '::1', family: 6 }] }]
+    assert.equal((await asked).body.toString(), 'first-half')
+    assert.equal(server.requests.length, 1)
+  } finally {
+    await boost.stop()
+    await server.close()
+  }
+})
 
 test('a server error over one network is retried over another', async () => {
   const cdn = await startMockCdn({
