@@ -1,10 +1,12 @@
 name: CI
 
-# Every push to main and every pull request: types, formatting, tests (the engine against a mock
-# Steam CDN on loopback), and a build. On Windows too, where most people run Steam Boost.
+# Every push to main (and to swarm/** and release/**, to try a change before merging) and every pull
+# request: types, formatting, tests (the engine against a mock Steam CDN on loopback), and a build.
+# On Windows too, where most people run Steam Boost; there the tests also make the changes that need
+# an administrator (test/windows-admin.test.ts).
 on:
   push:
-    branches: [main]
+    branches: [main, 'swarm/**', 'release/**']
   pull_request:
 
 # Reads the code and nothing else.
