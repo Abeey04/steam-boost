@@ -620,3 +620,77 @@ test('HTTPS is read no faster than Steam takes it, with a speed limit too', asyn
     await sender.close()
   }
 })
+
+test('a network that leaves takes its HTTPS connections with it', async () => {
+  const sender = await startSender(1024 * MB)
+  let networks = [fibre]
+  const { boost, tlsPort } = await startBoost(
+    { port: 1, tlsPort: sender.port },
+    () => networks,
+    // Slow enough to be going for long.
+    { tlsPort: 0, take: () => 20 }
+  )
+  try {
+    const { socket, received } = await openTls(tlsPort!)
+    await sleep(500)
+    assert.ok(received() > 0)
+    networks = [phone]
+    await Promise.race([once(socket, 'close'), sleep(2000)])
+    assert.ok(socket.destroyed, 'a network at its data cap must not carry on')
+    const again = await openTls(tlsPort!)
+    await sleep(300)
+    assert.ok(again.received() > 0, 'Steam connects again, over another network')
+    assert.equal(boost.stats().networks.find((network) => network.id === 'phone')?.tunnels, 1)
+  } finally {
+    await boost.stop()
+    await sender.close()
+  }
+})
+
+test("HTTPS goes over another network when one can't connect", async () => {
+  const sender = await startSender(MB)
+  // An address this computer doesn't have, as one just after its network went is: nothing connects.
+  const dead = loopbackNetwork('dead', '203.0.113.5')
+  const { boost, tlsPort } = await startBoost(
+    { port: 1, tlsPort: sender.port },
+    () => [dead, fibre],
+    { tlsPort: 0 }
+  )
+  try {
+    for (let i = 0; i < 4; i++) {
+      const { socket, received } = await openTls(tlsPort!)
+      if (!socket.destroyed) await once(socket, 'close')
+      assert.equal(received(), MB, `connection ${i + 1}`)
+    }
+    assert.deepEqual(
+      boost.stats().networks.map((network) => network.tunnels),
+      [0, 0]
+    )
+  } finally {
+    await boost.stop()
+    await sender.close()
+  }
+})
+
+test('the end of an HTTPS answer reaches a slow reader after its server has hung up', async () => {
+  for (const size of [4 * MB + 1000, 3 * MB + 70_000, MB + 1]) {
+    const sender = await startSender(size)
+    const { boost, tlsPort } = await startBoost({ port: 1, tlsPort: sender.port }, () => [fibre], {
+      tlsPort: 0
+    })
+    try {
+      const { socket, received } = await openTls(tlsPort!)
+      for (let i = 0; i < 12 && !socket.destroyed; i++) {
+        socket.pause()
+        await sleep(60)
+        socket.resume()
+        await sleep(1)
+      }
+      if (!socket.destroyed) await once(socket, 'close')
+      assert.equal(received(), size)
+    } finally {
+      await boost.stop()
+      await sender.close()
+    }
+  }
+})

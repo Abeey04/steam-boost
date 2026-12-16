@@ -89,6 +89,11 @@ const SLEPT_MS = 10_000
 /** The app and the late tick can both say the computer woke: once is enough. */
 const WAKE_ONCE_MS = 1000
 const HELLO_TIMEOUT_MS = 10_000
+/** How long a network that couldn't connect an HTTPS connection, when another could, gets none. */
+const TUNNEL_REST_MS = 30_000
+const TUNNEL_KEEPALIVE_MS = 30_000
+/** How long Steam may take to read more of an HTTPS answer whose server has hung up. */
+const TUNNEL_LINGER_MS = 30_000
 /** How much of a server's error page is kept, to pass on if no network does better. */
 const ERROR_BODY_BYTES = 64 * 1024
 
@@ -147,7 +152,11 @@ interface Lane {
   connection: StreamConnection
   /** What it carried before it last started over (see startOver). */
   bytesBefore: number
+  /** Steam's HTTPS connections on it, those being made included. */
   tunnels: number
+  /** What closes each one that's made: they don't outlive the network. */
+  openTunnels: Set<() => void>
+  tunnelRestUntil: number
   tunnelBytes: number
   tunnelMeter: Meter
   tunnelSpeed: number
@@ -422,6 +431,8 @@ export class SteamBoost {
       const lane = this.lanes.get(id)
       if (!lane) continue
       lane.connection.reconnect()
+      for (const close of lane.openTunnels) close()
+      lane.tunnelRestUntil = Number.NEGATIVE_INFINITY
       lane.tunnelMeter = new Meter()
     }
   }
@@ -448,6 +459,8 @@ export class SteamBoost {
       if (list.some((info) => info.id === id)) continue
       this.lanes.delete(id)
       lane.connection.close()
+      // One switched off, or at its cap, would go on paying for these otherwise.
+      for (const close of lane.openTunnels) close()
       this.log(`network ${lane.info.displayName} (${id}) left`)
     }
     if (moved.size > 0) this.startOver(moved)
@@ -468,6 +481,8 @@ export class SteamBoost {
       }),
       bytesBefore: 0,
       tunnels: 0,
+      openTunnels: new Set(),
+      tunnelRestUntil: Number.NEGATIVE_INFINITY,
       tunnelBytes: 0,
       tunnelMeter: new Meter(),
       tunnelSpeed: 0
@@ -851,9 +866,12 @@ export class SteamBoost {
       return
     }
     this.tunnelClients.add(client)
-    client.once('close', () => this.tunnelClients.delete(client))
     let hello = Buffer.alloc(0)
     const timer = setTimeout(() => client.destroy(), HELLO_TIMEOUT_MS)
+    client.once('close', () => {
+      clearTimeout(timer)
+      this.tunnelClients.delete(client)
+    })
     const onData = (chunk: Buffer): void => {
       hello = Buffer.concat([hello, chunk])
       const read = readServerName(hello)
@@ -875,8 +893,9 @@ export class SteamBoost {
     client.on('data', onData)
   }
 
-  /** The network for a new pass-through connection: the one with the fewest for its speed. */
-  private tunnelLane(): Lane | null {
+  /** The network for a new pass-through connection: the one with the fewest for its speed, of those
+   * not `tried`. One that's resting is only used when there's nothing else. */
+  private tunnelLane(tried: ReadonlySet<string>): Lane | null {
     const now = this.now()
     const snapshots = new Map(this.dispatcher.snapshot(now).map((network) => [network.id, network]))
     let fastest = 0
@@ -884,63 +903,86 @@ export class SteamBoost {
       const speed = lane.tunnels > 0 ? lane.tunnelSpeed / lane.tunnels : 0
       fastest = Math.max(fastest, speed, snapshots.get(lane.info.id)?.rateBytesPerSec ?? 0)
     }
+    const left = [...this.lanes.values()].filter((lane) => !tried.has(lane.info.id))
     let best: { lane: Lane; load: number } | null = null
-    for (const lane of this.lanes.values()) {
-      if (snapshots.get(lane.info.id)?.resting) continue
+    for (const lane of left) {
+      if (lane.tunnelRestUntil > now || snapshots.get(lane.info.id)?.resting) continue
       const perTunnel = lane.tunnels > 0 ? lane.tunnelSpeed / lane.tunnels : 0
       const rate = perTunnel || snapshots.get(lane.info.id)?.rateBytesPerSec || fastest || 1
       const load = (lane.tunnels + 1) / rate
       if (!best || load < best.load) best = { lane, load }
     }
-    return best?.lane ?? [...this.lanes.values()][0] ?? null
+    return best?.lane ?? left[0] ?? null
   }
 
+  /** Connects Steam's HTTPS connection to the server it names, over the best network that can. */
   private async tunnel(client: Socket, host: string, hello: Buffer): Promise<void> {
-    const lane = this.tunnelLane()
-    if (!lane) {
-      client.destroy()
-      return
-    }
-    const controller = new AbortController()
-    const onClose = (): void => controller.abort()
-    client.once('close', onClose)
-    lane.tunnels++
-    let upstream: Socket
-    try {
-      upstream = await lane.connection.connect(
-        host,
-        this.options.upstreamTlsPort ?? 443,
-        controller.signal
-      )
-    } catch (error) {
+    const gone = new AbortController()
+    client.once('close', () => gone.abort())
+    const tried = new Set<string>()
+    const failed: Lane[] = []
+    while (!client.destroyed) {
+      const lane = this.tunnelLane(tried)
+      if (!lane) break
+      tried.add(lane.info.id)
+      lane.tunnels++
+      try {
+        const port = this.options.upstreamTlsPort ?? 443
+        const upstream = await lane.connection.connect(host, port, gone.signal)
+        if (!client.destroyed && this.lanes.get(lane.info.id) === lane) {
+          // It was those networks, then, not the server. One that can't connect has the fewest
+          // connections, so it would be given every new one first.
+          for (const other of failed) other.tunnelRestUntil = this.now() + TUNNEL_REST_MS
+          return this.join(client, upstream, lane, hello)
+        }
+        upstream.destroy()
+      } catch (error) {
+        if (!isAbort(error)) {
+          failed.push(lane)
+          this.log(`${lane.info.id}: HTTPS to ${host} failed: ${String(error)}`)
+        }
+      }
       lane.tunnels--
-      client.off('close', onClose)
-      if (!isAbort(error)) this.log(`${lane.info.id}: HTTPS to ${host} failed: ${String(error)}`)
-      client.destroy()
-      return
     }
-    client.off('close', onClose)
-    let closed = false
-    let wait: NodeJS.Timeout | undefined
-    const close = (): void => {
-      if (closed) return
-      closed = true
-      clearTimeout(wait)
-      lane.tunnels--
-      client.destroy()
-      upstream.destroy()
-    }
-    upstream.on('error', close)
-    upstream.on('close', close)
-    client.on('close', close)
-    // Steam hung up while the connection was being made.
-    if (client.destroyed) return close()
-    upstream.write(hello)
-    client.pipe(upstream)
+    client.destroy()
+  }
+
+  /** Passes bytes between Steam and the server, as they are, until either hangs up. */
+  private join(client: Socket, upstream: Socket, lane: Lane, hello: Buffer): void {
     const hold = new Hold(
       () => upstream.pause(),
       () => upstream.resume()
     )
+    let wait: NodeJS.Timeout | undefined
+    let carried = true
+    const leave = (): void => {
+      if (!carried) return
+      carried = false
+      clearTimeout(wait)
+      lane.tunnels--
+      lane.openTunnels.delete(close)
+    }
+    const close = (): void => {
+      leave()
+      client.destroy()
+      upstream.destroy()
+    }
+    lane.openTunnels.add(close)
+    for (const socket of [client, upstream]) {
+      // TLS sends small records it waits on, and a server that vanished should be noticed.
+      socket.setNoDelay(true)
+      socket.setKeepAlive(true, TUNNEL_KEEPALIVE_MS)
+    }
+    client.on('close', close)
+    upstream.on('error', close)
+    upstream.on('end', () => client.end())
+    upstream.on('close', () => {
+      leave()
+      // The server has said all it had to, but Steam may not have read it all yet.
+      client.end()
+      client.resume()
+      client.setTimeout(TUNNEL_LINGER_MS, close)
+    })
     upstream.on('data', (chunk: Buffer) => {
       lane.tunnelBytes += chunk.length
       lane.tunnelMeter.add(chunk.length)
@@ -948,8 +990,8 @@ export class SteamBoost {
       const ms = this.options.take?.(lane.info.id, chunk.length) ?? 0
       if (ms > 0) wait = setTimeout(hold.add(), ms)
     })
-    upstream.on('end', () => client.end())
-    client.resume()
+    upstream.write(hello)
+    client.pipe(upstream)
   }
 }
 
