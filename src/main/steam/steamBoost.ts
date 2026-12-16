@@ -32,7 +32,8 @@ import {
   judgeRequest,
   parseHostHeader,
   rangeLength,
-  type Target
+  type Target,
+  TRIGGER_HOST
 } from './steamHosts'
 import { Hold } from './hold'
 import { readServerName } from './tlsSni'
@@ -947,7 +948,11 @@ export class SteamBoost {
       clearTimeout(timer)
       client.pause()
       const name = read.kind === 'hello' ? read.serverName : null
-      if (!name || (!this.options.anyHost && !isSteamHost(name, this.options.extraHosts))) {
+      // The cache's own name leads back here, and each connection would open the next one.
+      const wanted =
+        name !== TRIGGER_HOST &&
+        (this.options.anyHost || isSteamHost(name ?? '', this.options.extraHosts))
+      if (!name || !wanted) {
         this.rejected++
         this.log(`refused HTTPS to ${name ?? '(no name)'}`)
         client.destroy()

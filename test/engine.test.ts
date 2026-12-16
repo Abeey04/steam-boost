@@ -769,14 +769,17 @@ async function startSender(
 }
 
 /** Connects the way a Steam that talks HTTPS to its cache does, and counts what comes back. */
-async function openTls(port: number): Promise<{ socket: Socket; received: () => number }> {
+async function openTls(
+  port: number,
+  name = CDN_HOST
+): Promise<{ socket: Socket; received: () => number }> {
   const socket = connect(port, '127.0.0.1')
   let received = 0
   socket.on('error', () => {})
   socket.on('data', (chunk: Buffer) => (received += chunk.length))
   await once(socket, 'connect')
   // In two pieces, as a network may deliver it.
-  const hello = clientHello(CDN_HOST)
+  const hello = clientHello(name)
   socket.write(hello.subarray(0, 20))
   await sleep(20)
   socket.write(hello.subarray(20))
@@ -882,5 +885,23 @@ test('the end of an HTTPS answer reaches a slow reader after its server has hung
       await boost.stop()
       await sender.close()
     }
+  }
+})
+
+test('an HTTPS connection that names the cache itself is refused, not passed on to itself', async () => {
+  // A port it can be told of before it listens there.
+  const taken = createServer().listen(0, '127.0.0.1')
+  await once(taken, 'listening')
+  const own = (taken.address() as AddressInfo).port
+  await new Promise<void>((resolve) => taken.close(() => resolve()))
+  const { boost } = await startBoost({ port: 1, tlsPort: own }, () => [fibre], { tlsPort: own })
+  try {
+    const { socket } = await openTls(own, 'lancache.steamcontent.com')
+    if (!socket.destroyed) await Promise.race([once(socket, 'close'), sleep(300)])
+    const { networks, requests } = boost.stats()
+    assert.equal(networks[0].tunnels, 0, 'each would open the next')
+    assert.equal(requests.rejected, 1)
+  } finally {
+    await boost.stop()
   }
 })
