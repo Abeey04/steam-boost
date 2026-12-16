@@ -378,6 +378,22 @@ test('a Host or a path that only passes for Steam content is refused, and breaks
   }
 })
 
+test("a request's body isn't announced to the content server, since it isn't sent", async () => {
+  const server = await startScriptedServer((socket) => {
+    socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok')
+  })
+  const { boost, port } = await startBoost(server, () => [fibre])
+  try {
+    const headers = { 'Content-Length': '0', Expect: '100-continue', 'X-Kept': 'yes' }
+    assert.equal((await steamGet(port, '/depot/731/chunk/0', { headers })).status, 200)
+    assert.doesNotMatch(server.requests[0], /^(content-length|expect):/im)
+    assert.match(server.requests[0], /^x-kept: yes$/im)
+  } finally {
+    await boost.stop()
+    await server.close()
+  }
+})
+
 test('only a request it forwards counts as Steam using the boost', async () => {
   const cdn = await startMockCdn({ links: {}, chunkCount: 1 })
   const { boost, port } = await startBoost(cdn, () => [fibre])

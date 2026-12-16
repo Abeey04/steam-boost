@@ -76,6 +76,10 @@ const HOP_BY_HOP = new Set([
   'upgrade'
 ])
 
+/** About a request's body, which isn't sent on: a GET has none to speak of. A server told of one
+ * would wait for it, and take the next request on the connection for it. */
+const ABOUT_A_BODY = new Set(['content-length', 'expect'])
+
 const TICK_MS = 250
 const REFRESH_EVERY_TICKS = 4
 const LOCAL_ADDRESSES_MS = 5000
@@ -193,9 +197,8 @@ export function forwardHeaders(headers: IncomingHttpHeaders): Record<string, str
   )
   const out: Record<string, string> = {}
   for (const [name, value] of Object.entries(headers)) {
-    if (value === undefined || HOP_BY_HOP.has(name) || named.has(name) || name === LOOP_HEADER) {
-      continue
-    }
+    if (value === undefined || HOP_BY_HOP.has(name) || ABOUT_A_BODY.has(name)) continue
+    if (named.has(name) || name === LOOP_HEADER) continue
     out[name] = Array.isArray(value) ? value.join(', ') : value
   }
   out[LOOP_HEADER] = '1'
