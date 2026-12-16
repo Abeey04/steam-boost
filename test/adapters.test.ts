@@ -40,12 +40,12 @@ const WINDOWS_ADAPTERS: Array<
   ['基于远程 NDIS 的 Internet 共享设备', 6, 'usbrndis6', 'usb', 'phone'],
   ['Устройство общего доступа к Интернету', 6, 'usbrndis6', 'usb', 'phone'],
   ['SAMSUNG Mobile USB Remote NDIS Network Device', 6, 'ssudrmnet', 'usb', 'phone'],
-  ['UsbNcm Host Device', 6, 'UsbNcm', 'usb', 'phone'],
   ['Apple Mobile Device Ethernet', 6, 'Netaapl', 'usb', 'phone'],
   // Mobile modems: a data plan too. One calls itself Wireless.
   ['Generic Mobile Broadband Adapter', 243, 'wmbclass', 'usb', 'phone'],
   ['Dell Wireless 5811e Gobi(TM) 4G LTE Mobile Broadband Card', 243, 'qcusbwwan', 'usb', 'phone'],
   ['Intel(R) 5G Solution 5000', 244, 'mtkmbb', 'usb', 'phone'],
+  ['Fibocom L850-GL', 243, 'wmbclass', 'usb', 'phone'],
   // Wi-Fi, USB sticks included.
   ['Intel(R) Wi-Fi 6E AX211 160MHz', 71, 'Netwtw14', 'wifi'],
   ['Killer(R) Wi-Fi 7 BE1750x 320MHz Wireless Network Adapter', 71, 'Netwaw16', 'wifi'],
@@ -109,7 +109,26 @@ test('Windows adapters are told apart by what they say they are, in any language
   }
 })
 
-test('macOS ports and Linux names: a phone only when the name settles it', () => {
+test('the driver a newer phone and some Ethernet adapters share: the phone made up its address', () => {
+  const ncm = { type: 6, service: 'UsbNcm' }
+  const [madeUp, assigned] = ['3a:5b:42:00:0f:09', '00:0e:c6:00:0f:0a']
+  const told = (facts: Parameters<typeof classifyAdapter>[1], mac: string): unknown[] => {
+    const description = 'UsbNcm Host Device'
+    const kind = classifyAdapter(description, { ...facts, mac })
+    const iface = net('Ethernet 3', { kind, description, mac })
+    return [kind, isTether(iface), friendlyName(iface)]
+  }
+  assert.deepEqual(told(ncm, madeUp), ['usb', true, 'Phone (USB tethering)'])
+  assert.deepEqual(told(ncm, assigned), ['ethernet', false, 'Ethernet'])
+  // Android says it's metered as it hands out an address; an adapter's network doesn't.
+  const metered = { ...ncm, dhcpMetered: true }
+  assert.deepEqual(told(metered, assigned), ['usb', true, 'Phone (USB tethering)'])
+  // Without PowerShell there's no driver to go by, only the name.
+  assert.deepEqual(told({}, madeUp), ['usb', true, 'Phone (USB tethering)'])
+  assert.deepEqual(told({}, assigned), ['ethernet', false, 'Ethernet'])
+})
+
+test('macOS ports, and Linux names, which only the hardware address can settle', () => {
   const ports: Array<[string, NetworkInterfaceInfo['kind']]> = [
     ['Wi-Fi', 'wifi'],
     ['iPhone USB', 'usb'],
@@ -120,16 +139,20 @@ test('macOS ports and Linux names: a phone only when the name settles it', () =>
     ['utun3', 'other']
   ]
   for (const [port, kind] of ports) assert.equal(classifyAdapter(port), kind, port)
-  // A phone and a USB Ethernet adapter are both enx… on Linux: not enough to call it metered.
-  assert.equal(isTether(net('enx3a5b0c1d2e4f', { kind: 'usb' })), false)
+  const linux = (mac?: string): boolean => isTether(net('enp0s20f0u1', { kind: 'usb', mac }))
+  assert.equal(linux('3a:5b:42:00:0f:09'), true)
+  assert.equal(linux('00:0e:c6:00:0f:0a'), false)
+  assert.equal(linux(), false)
 })
 
-test('a modem is called mobile broadband, and a shared Hyper-V switch is a real line', () => {
-  const modem = net('Cellular', { kind: 'usb' })
+test('a phone and a modem are called what they are, and a shared Hyper-V switch is a real line', () => {
+  const modem = net('Ethernet 3', { kind: 'usb' })
   const named = (description: string): string => friendlyName({ ...modem, description })
   assert.equal(named('Generic Mobile Broadband Adapter'), 'Mobile broadband')
-  assert.equal(named('UsbNcm Host Device'), 'Phone (USB tethering)')
+  const cellular = { ...modem, displayName: 'Cellular', description: 'Fibocom L850-GL' }
+  assert.equal(friendlyName(cellular), 'Mobile broadband')
   assert.equal(named('基于远程 NDIS 的 Internet 共享设备'), 'Phone (USB tethering)')
+  assert.equal(named('Устройство общего доступа к Интернету'), 'Phone (USB tethering)')
   // "vEthernet (External)" has the PC's address and router; "vEthernet (WSL)" has no router.
   assert.equal(isSharedSwitch('Hyper-V Virtual Ethernet Adapter #3', ['192.168.1.1']), true)
   assert.equal(isSharedSwitch('Hyper-V Virtual Ethernet Adapter', []), false)

@@ -139,7 +139,9 @@ Wireless LAN adapter Wi-Fi:
    NetBIOS over Tcpip. . . . . . . . : Enabled
 `.replace(/\n/g, '\r\n')
 
+// With a way to one far network that goes through another router.
 const ROUTES = `
+         10.0.0.0        255.0.0.0    192.168.1.254     192.168.1.23     46
           0.0.0.0          0.0.0.0      192.168.1.1      192.168.1.23     45
           0.0.0.0          0.0.0.0      10.62.7.201      10.62.7.130     25
         127.0.0.0        255.0.0.0         On-link         127.0.0.1    331
@@ -221,6 +223,24 @@ test('metered: set so in Windows, said by the network, or a phone on anything', 
   // Windows calls an iPhone on USB an ordinary Ethernet network.
   const iphone = { kind: 'usb' as const, description: 'Apple Mobile Device Ethernet' }
   assert.equal(await metered({ cost: 1 }, iphone), true)
+})
+
+test("a router's hardware address is its own, not another router's", async () => {
+  const at = async (gateway: string, arp: string): Promise<string | null | undefined> => {
+    // Noted when the address was handed out, by the router at 192.168.1.1.
+    const dhcpGateway = 'C0-A8-01-01-06-00-00-00-A4-12-42-00-0F-01'
+    const json = JSON.stringify([{ name: 'Wi-Fi', gateways: [gateway], dhcpGateway }])
+    const run = windows({ 'powershell.exe': json, arp })
+    return (await readConnectionDetails([wifi], run, 'win32')).get('Wi-Fi')?.gatewayMac
+  }
+  assert.equal(await at('192.168.1.1', ''), 'a4:12:42:00:0f:01')
+  assert.equal(await at('192.168.1.254', ''), null, 'an old note, about another router')
+  // What another adapter sees at that address is another router.
+  const elsewhere = ARP.replace('192.168.100.1 ', '192.168.1.254 ')
+  assert.equal(await at('192.168.1.254', elsewhere), null)
+  // And what's seen now goes before what was noted.
+  const replaced = ARP.replace('a4-12-42-00-0f-01', 'a4-12-42-00-0f-99')
+  assert.equal(await at('192.168.1.1', replaced), 'a4:12:42:00:0f:99')
 })
 
 test("only DNS servers that can be asked over the connection are given, in Windows' order", () => {
@@ -308,8 +328,8 @@ test('connections through one router share a line, and two routers at one addres
       'two routers, and a third connection that could be on either',
       [
         [wifi, '192.168.1.1', ours],
-        [cabled, '192.168.1.1', theirs],
-        [net('Wi-Fi 2', '192.168.1.41', { kind: 'wifi' }), '192.168.1.1', null]
+        [net('Wi-Fi 2', '192.168.1.41', { kind: 'wifi' }), '192.168.1.1', null],
+        [cabled, '192.168.1.1', theirs]
       ],
       [{ ids: ['Wi-Fi', 'Wi-Fi 2'], sure: false }]
     ],

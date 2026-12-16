@@ -138,6 +138,7 @@ export async function listActiveInterfaces(): Promise<NetworkInterfaceInfo[]> {
   return active.map(({ id, all, addresses }) => {
     const hardwareName = hardwarePorts.get(id)
     const adapter = adapters.get(id)
+    const mac = all.find((addr) => addr.mac && addr.mac !== '00:00:00:00:00:00')?.mac
     const scope = all.find((addr) => addr.family === 'IPv6' && addr.scopeid > 0)
     const info: NetworkInterfaceInfo = {
       id,
@@ -150,9 +151,9 @@ export async function listActiveInterfaces(): Promise<NetworkInterfaceInfo[]> {
       kind:
         process.platform === 'linux'
           ? classifyLinuxDevice(id)
-          : classifyAdapter(adapter?.description || hardwareName || id, adapter),
+          : classifyAdapter(adapter?.description || hardwareName || id, { ...adapter, mac }),
       index: adapter?.index ?? (scope?.family === 'IPv6' ? scope.scopeid : undefined),
-      mac: all.find((addr) => addr.mac && addr.mac !== '00:00:00:00:00:00')?.mac
+      mac
     }
     if (isVirtual(info) && !isSharedSwitch(adapter?.description ?? '', adapter?.gateways ?? []))
       info.virtual = true

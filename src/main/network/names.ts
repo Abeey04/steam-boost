@@ -4,14 +4,16 @@ import type { NetworkInterfaceInfo, NetworkInterfaceKind } from '../../shared/ne
 // how Windows shows a phone tethered over USB); people know them by what they plugged in.
 
 const IPHONE = /iphone|ipad|apple mobile device/i
-/** Android's USB tethering: RNDIS, which Windows names in its own language ("基于远程 NDIS 的 Internet
- * 共享设备"), or the newer NCM. The "(NDIS 6.30)" some names end in is only a driver's version. */
-const ANDROID = /ndis(?!\s*\d)|usbncm|internet sharing|android/i
+/** Android's USB tethering, RNDIS, which Windows names in its own language ("基于远程 NDIS 的
+ * Internet 共享设备"). The "(NDIS 6.30)" some names end in is only a driver's version. */
+const ANDROID = /ndis(?!\s*\d)|internet sharing|android/i
+/** What newer Androids use instead. So do some USB Ethernet adapters that need no driver. */
+const NCM = /usbncm/i
 /** A mobile modem, built in or on a stick: a line with a data plan of its own, as a phone is. */
-const MODEM = /mobile broadband|\bwwan\b|\blte\b|\b5g (modem|module|solution)/i
+const MODEM = /mobile broadband|\bcellular\b|\bwwan\b|\blte\b|\b5g (modem|module|solution)/i
 const WIRED = /ethernet|\blan\b|\bgbe\b|gigabit/i
-/** The Windows drivers phones use, named the same in every language: usbrndis6, UsbNcm, Netaapl. */
-const PHONE_DRIVER = /^(usbrndis|usb_rndis|rndis|usbncm|netaapl)/i
+/** The Windows drivers phones use, named the same in every language: usbrndis6, Netaapl. */
+const PHONE_DRIVER = /^(usbrndis|usb_rndis|rndis|netaapl)/i
 
 /** Adapters for virtual machines, containers and VPNs, from what Windows calls them (WSL and
  * Hyper-V switches, VirtualBox, VMware, TAP, WireGuard, Tailscale, ZeroTier, …). Not "Microsoft
@@ -22,18 +24,33 @@ const VIRTUAL_DESCRIPTION =
 const VIRTUAL_DEVICE =
   /^(utun|ipsec|tun|tap|wg|tailscale|zt|docker|br-|veth|virbr|vboxnet|vmnet|lxcbr|lxdbr|cni|flannel|podman|awdl|llw|anpi|vethernet)/i
 
+/** A hardware address that was made up, as a phone does for its end of the USB cable. An adapter's
+ * own is assigned to its maker, which the second digit tells. */
+const isMadeUp = (mac: string | undefined): boolean => /^.[26ae]:/i.test(mac ?? '')
+
 const wordsFor = (iface: Pick<NetworkInterfaceInfo, 'displayName' | 'description'>): string =>
   `${iface.description ?? ''} ${iface.displayName}`
 
-/** What kind of network an adapter is, from what Windows or macOS calls it and, on Windows, its
- * interface type (.NET's NetworkInterfaceType) and its driver. 'usb' is a phone or a mobile modem,
- * never a USB Ethernet adapter or dock, which is Ethernet like any other. */
+/** What else is known about an adapter: on Windows, its interface type (.NET's
+ * NetworkInterfaceType), its driver, and whether the network it's on called itself metered. */
+interface AdapterFacts {
+  type?: number | null
+  service?: string | null
+  dhcpMetered?: boolean
+  mac?: string
+}
+
+/** What kind of network an adapter is, from what Windows or macOS calls it and the `facts`. 'usb'
+ * is a phone or a mobile modem, never a USB Ethernet adapter or dock: that's Ethernet like any
+ * other. */
 export function classifyAdapter(
   description: string,
-  { type = null, service = null }: { type?: number | null; service?: string | null } = {}
+  { type = null, service = null, dhcpMetered = false, mac }: AdapterFacts = {}
 ): NetworkInterfaceKind {
   if (PHONE_DRIVER.test(service ?? '') || IPHONE.test(description) || ANDROID.test(description))
     return 'usb'
+  if (NCM.test(service ?? '') || NCM.test(description))
+    return dhcpMetered || isMadeUp(mac) ? 'usb' : 'ethernet'
   // Before Wi-Fi: "Dell Wireless 5811e … 4G LTE Mobile Broadband Card" is a modem.
   if (type === 243 || type === 244 || MODEM.test(description)) return 'usb'
   if (type === 71 || /wi-?fi|wireless|wlan|802\.11|airport/i.test(description)) return 'wifi'
@@ -46,16 +63,17 @@ export function classifyAdapter(
 }
 
 /** Whether `iface` is a phone or a mobile modem: on mobile data, so metered unless something says
- * otherwise. Linux names a USB Ethernet adapter just like a phone and describes neither, so there
- * it's only a yes when the name settles it. */
+ * otherwise. */
 export function isTether(
-  iface: Pick<NetworkInterfaceInfo, 'kind' | 'displayName' | 'description' | 'virtual'>
+  iface: Pick<NetworkInterfaceInfo, 'kind' | 'displayName' | 'description' | 'virtual' | 'mac'>
 ): boolean {
   if (iface.virtual) return false
   const words = wordsFor(iface)
   if (IPHONE.test(words) || ANDROID.test(words) || MODEM.test(words)) return true
-  // Told by its driver. (Not by the name it goes by: Windows calls a phone "Ethernet 3".)
-  return iface.kind === 'usb' && iface.description !== undefined && !WIRED.test(iface.description)
+  if (iface.kind !== 'usb') return false
+  // Linux names a phone and a USB Ethernet adapter alike, and describes neither. The description,
+  // not the name it goes by: Windows calls a phone "Ethernet 3".
+  return iface.description === undefined ? isMadeUp(iface.mac) : !WIRED.test(iface.description)
 }
 
 /** Whether `iface` reaches a virtual machine, a container or a VPN rather than a line of its own.
@@ -79,8 +97,8 @@ export function friendlyName(iface: NetworkInterfaceInfo): string {
   if (iface.virtual || isVirtual(iface)) return iface.displayName
   const words = wordsFor(iface)
   if (IPHONE.test(words)) return 'iPhone (USB)'
-  if (ANDROID.test(words)) return 'Phone (USB tethering)'
   if (MODEM.test(words)) return 'Mobile broadband'
+  if (isTether(iface)) return 'Phone (USB tethering)'
   if (iface.kind === 'usb') {
     // Linux names a device without saying what it is: there, a tethered phone and a USB
     // Ethernet adapter look alike.

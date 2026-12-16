@@ -30,7 +30,8 @@ import { readServerName } from '../src/main/steam/tlsSni'
 import {
   parseNetstatDefaults,
   parseProcNetRoute,
-  parseRoutePrint
+  parseRoutePrint,
+  parseRoutes
 } from '../src/main/steam/defaultRoutes'
 import { currentDownload, libraryPaths, parseAppManifest, parseVdf } from '../src/main/steam/games'
 import {
@@ -373,6 +374,13 @@ test("Windows' default routes are read from route print, in any language", () =>
     '          0.0.0.0          0.0.0.0          On-link       10.8.0.6     35'
   ].join('\r\n')
   assert.deepEqual(parseRoutePrint(german), ['10.8.0.2', '10.8.0.6'])
+  assert.deepEqual(
+    parseRoutes(german).map((route) => [route.gateway, route.metric]),
+    [
+      [null, 35],
+      [null, 35]
+    ]
+  )
 })
 
 test('Linux and macOS default routes are read from the kernel and netstat', () => {
