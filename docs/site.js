@@ -1,6 +1,6 @@
 // Steam Boost's website (this folder, served by GitHub Pages): download links for the latest
 // release with its version, sizes and checksums, the right button for the visitor's computer (on
-// a phone, a way to send the page on to one), and the speed-up calculator.
+// a phone, a way to send the page on to one), the live demo, and the speed-up calculator.
 
 const REPO = 'Abeey04/steam-boost'
 const RELEASES = `https://github.com/${REPO}/releases/latest`
@@ -296,6 +296,22 @@ function calculator() {
   update()
 }
 
+/** The live demo: the app's window (demo/, built by scripts/site-demo.mjs) in a frame, fetched only
+ * when the visitor asks for it, and not at all on a phone, where the section is hidden. */
+function demo() {
+  const button = document.getElementById('demo-load')
+  const start = document.getElementById('demo-start')
+  if (!button || !start) return
+  button.addEventListener('click', () => {
+    const frame = document.createElement('iframe')
+    frame.src = 'demo/'
+    frame.title = "Steam Boost's window, running on made-up data"
+    start.replaceWith(frame)
+    frame.addEventListener('load', () => frame.focus(), { once: true })
+  })
+}
+
 calculator()
+demo()
 // The main button first: the release's sizes are for the file it ends up pointing at.
 void primaryButton().then(() => loadRelease())

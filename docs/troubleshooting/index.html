@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Troubleshooting Steam Boost: setup, port 80, SmartScreen</title>
+    <meta
+      name="description"
+      content="How to tell Steam Boost is working, tether an Android phone or iPhone, and fix Steam ignoring it, port 80 taken, Wi-Fi dropping, the SmartScreen warning, and uninstalling."
+    />
+    <link rel="canonical" href="https://abeey04.github.io/steam-boost/troubleshooting/" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Steam Boost" />
+    <meta property="og:url" content="https://abeey04.github.io/steam-boost/troubleshooting/" />
+    <meta property="og:title" content="Troubleshooting Steam Boost: setup, port 80, SmartScreen" />
+    <meta
+      property="og:description"
+      content="How to tell Steam Boost is working, tether an Android phone or iPhone, and fix Steam ignoring it, port 80 taken, Wi-Fi dropping, the SmartScreen warning, and uninstalling."
+    />
+    <meta property="og:image" content="https://abeey04.github.io/steam-boost/assets/og.png?v=2" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Steam Boost's window downloading over Wi-Fi and a phone at 8.4 MB/s together, beside the words: Every connection you have, on one Steam download."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0d11" media="(prefers-color-scheme: dark)" />
+    <link
+      rel="preload"
+      href="../fonts/archivo-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="../theme.css" />
+    <link rel="stylesheet" href="../styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Steam Boost",
+            "item": "https://abeey04.github.io/steam-boost/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Troubleshooting",
+            "item": "https://abeey04.github.io/steam-boost/troubleshooting/"
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <div class="container header-row">
+        <a class="brand" href="../" aria-label="Steam Boost, home">
+          <img src="../favicon.svg" width="28" height="28" alt="" />
+          <span>Steam Boost</span>
+        </a>
+        <nav class="nav" aria-label="Pages">
+          <a href="../how-it-works/">How it works</a>
+          <a href="../troubleshooting/" aria-current="page">Troubleshooting</a>
+          <a href="../changelog/">Changelog</a>
+          <a href="https://github.com/Abeey04/steam-boost">GitHub</a>
+        </nav>
+        <a class="btn btn-small btn-primary header-cta" href="../#download">Download</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <div class="container page-head">
+        <p class="eyebrow">Troubleshooting</p>
+        <h1>When it doesn’t work, or you’re not sure it does.</h1>
+        <p class="lede">
+          How to tell it’s working, tether a phone, and the few things that usually get in the way.
+        </p>
+        <svg class="rule" viewBox="0 0 640 36" preserveAspectRatio="none" aria-hidden="true">
+          <path class="r-wifi" d="M0 6 H150 C230 6 230 18 310 18 H640" />
+          <path class="r-eth" d="M0 18 H310" />
+          <path class="r-phone" d="M0 30 H150 C230 30 230 18 310 18" />
+          <path class="r-steam" d="M310 18 H640" />
+        </svg>
+      </div>
+      <div class="container doc">
+        <nav class="toc" aria-label="On this page">
+          <b>On this page</b>
+          <a href="#working">How to tell it's working</a>
+          <a href="#tethering">Tethering a phone</a>
+          <a href="#steam-ignores">Steam doesn't use it</a>
+          <a href="#port-80">Port 80 is taken</a>
+          <a href="#wifi-drops">Wi-Fi drops</a>
+          <a href="#smartscreen">SmartScreen warning</a>
+          <a href="#uninstall">Uninstalling cleanly</a>
+          <a href="#more">Something else</a>
+        </nav>
+        <div class="prose">
+          <h2 id="working">How to tell it's working</h2>
+          <p>
+            Download something in Steam, with Steam Boost's window open. All of these should be
+            true:
+          </p>
+          <ul>
+            <li>
+              The status reads <b>Boosting</b> and names the game, with how far along it is and the
+              time left.
+            </li>
+            <li>
+              Each connection you turned on shows a speed above zero, and the chart has a band for
+              each. A connection that shows nothing isn't carrying anything: see below.
+            </li>
+            <li>
+              The setup card reads <b>Set up. Steam is using Steam Boost.</b> If it says Steam
+              hasn't asked for anything, Steam needs a restart: exit it from its own menu (Steam,
+              then Exit) and open it again, because Steam only looks for a cache as it starts.
+            </li>
+          </ul>
+          <p>
+            To check the hosts-file line yourself, run <code>ping lancache.steamcontent.com</code>
+            in a terminal. It should answer from 127.0.0.1, or from your PC's LAN address if you
+            chose Use my LAN address.
+          </p>
+          <p>
+            If only one connection shows a speed, the other either isn't reaching the internet, is
+            switched off in the window, or has reached its daily cap, which Steam Boost stops using
+            until midnight. Two connections to the same router share one line, so those add nothing
+            together. And Steam's own bandwidth limit (Settings, then Downloads) still applies, as
+            can a slow disk while Steam installs.
+          </p>
+
+          <h2 id="tethering">Tethering a phone over USB</h2>
+          <p>
+            Steam Boost needs a second connection with its own internet, and a phone on a USB cable
+            is the usual one. Plug the phone in first, then turn tethering on. Steam Boost lists it
+            as a connection, usually as Phone (USB tethering).
+          </p>
+          <h3>Android</h3>
+          <ol>
+            <li>Plug the phone into the PC with a USB cable that carries data, not only power.</li>
+            <li>
+              Open Settings, then Network &amp; internet, then Hotspot &amp; tethering, and turn on
+              <b>USB tethering</b>. Wording varies a little between makers.
+            </li>
+            <li>Windows adds a network adapter. It appears in Steam Boost within a few seconds.</li>
+          </ol>
+          <h3>iPhone</h3>
+          <ol>
+            <li>Open Settings, then Personal Hotspot, and turn on <b>Allow Others to Join</b>.</li>
+            <li>
+              Plug the iPhone into the PC and tap Trust This Computer if it asks. Windows needs
+              Apple's USB driver for this, which comes with the Apple Devices app (or iTunes).
+            </li>
+            <li>The iPhone should then appear as a network adapter.</li>
+          </ol>
+          <p class="note caution">
+            Steam Boost's setup is written around Android tethering. An iPhone's hotspot looks like
+            any other adapter to Windows, which is all Steam Boost needs, but it hasn't been
+            confirmed. If you try it, say how it went in
+            <a href="https://github.com/Abeey04/steam-boost/discussions/2">Speed reports</a>.
+          </p>
+          <p>
+            A game can be 50 GB or more, and the phone will carry its share. Give the phone a
+            <b>daily cap</b> in the window (Set daily cap, under its connection), a little below
+            what your plan allows. Steam Boost stops using it at the cap and starts again at
+            midnight.
+          </p>
+
+          <h2 id="steam-ignores">Steam doesn't use it</h2>
+          <p>
+            First, restart Steam from its own menu: it only looks for a cache as it starts. If Steam
+            has restarted and still sends nothing, some Steam builds may not take a cache on
+            127.0.0.1. The window then offers <b>Use my LAN address</b>, which listens on your PC's
+            LAN address instead, points Steam there and restarts it. The same switch is in Settings,
+            under Listen on.
+          </p>
+          <p>
+            Steam on Linux and the Steam Deck is a case of its own: see
+            <a href="../steam-deck/">Steam Deck and Linux</a>.
+          </p>
+
+          <h2 id="port-80">Port 80 is taken</h2>
+          <p>
+            Steam only talks to a cache on port 80, so Steam Boost needs it. When another program
+            has it, the window says which, and what to do: IIS, XAMPP or Apache, and old Skype are
+            the usual ones. Stop that program, or turn IIS off in Windows Features if you don't use
+            it. Steam Boost tries again by itself, so there's nothing to restart on its side.
+          </p>
+          <p>To look yourself, in a terminal:</p>
+          <pre><code>netstat -ano | findstr ":80 "
+tasklist /FI "PID eq &lt;pid&gt;"</code></pre>
+          <p>
+            The second command wants the number from the first one's last column. PID 4 is Windows'
+            own HTTP service: <code>netsh http show servicestate</code> shows who registered it.
+          </p>
+
+          <h2 id="wifi-drops">One connection drops when the phone is plugged in</h2>
+          <p>
+            Windows keeps one internet connection by default, and drops the other when a second
+            comes up. To allow both, run this in a terminal as administrator, then restart Windows:
+          </p>
+          <pre><code>reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\WcmSvc\GroupPolicy" /v fMinimizeConnections /t REG_DWORD /d 0 /f</code></pre>
+          <p>
+            It sets a Windows policy value. Deleting the value puts Windows back to its default.
+          </p>
+
+          <h3 id="all-over-phone">Everything goes over the phone, Steam Boost or not</h3>
+          <p>
+            Windows often prefers a tethered phone for all traffic. Make Wi-Fi the default again
+            with this in PowerShell as administrator, using your phone's adapter name in place of
+            Ethernet 3:
+          </p>
+          <pre><code>Set-NetIPInterface -InterfaceAlias "Ethernet 3" -InterfaceMetric 500</code></pre>
+          <p>
+            Steam Boost still uses the phone: it binds to each adapter directly, so a worse metric
+            doesn't stop it.
+          </p>
+
+          <h2 id="smartscreen">The SmartScreen warning</h2>
+          <p>
+            On the first run, Windows may show <b>Windows protected your PC</b>. SmartScreen warns
+            about files it doesn't know well, and Steam Boost's installer isn't code-signed yet.
+            Click <b>More info</b>, then <b>Run anyway</b>. On a Mac, the equivalent is System
+            Settings, Privacy &amp; Security, then Open Anyway. If macOS says the app is damaged,
+            run <code>xattr -dr com.apple.quarantine "/Applications/Steam Boost.app"</code> in
+            Terminal and open it again.
+          </p>
+          <p>If you'd like to check the file before running it, there are three ways:</p>
+          <ul>
+            <li>
+              <b>Compare its SHA-256.</b> Each release's notes, and the
+              <a href="../#download">download section</a> once it has loaded, list one for each
+              file. On Windows, <code>certutil -hashfile steam-boost-setup.exe SHA256</code> prints
+              yours.
+            </li>
+            <li>
+              <b>Check who built it.</b> From 0.2.1 on, GitHub builds every release from its tagged
+              source.
+              <code>gh attestation verify steam-boost-setup.exe -R Abeey04/steam-boost</code>, with
+              the <a href="https://cli.github.com">GitHub CLI</a>, confirms this repository's
+              Release workflow made that file.
+            </li>
+            <li><b>Look at the scan.</b> The release notes link each file's VirusTotal report.</li>
+          </ul>
+          <p>
+            Or read the <a href="https://github.com/Abeey04/steam-boost">source</a> and build it
+            yourself.
+          </p>
+
+          <h2 id="uninstall">Uninstalling cleanly</h2>
+          <ol>
+            <li>
+              In Steam Boost, open Settings and click <b>Undo setup</b>. That takes the one line it
+              added out of your hosts file, behind the same administrator prompt.
+            </li>
+            <li>Restart Steam from its own menu, so it stops looking for the cache.</li>
+            <li>
+              Uninstall Steam Boost from Windows Settings, Apps. Uninstalling takes the line out
+              too, if Undo setup wasn't done first.
+            </li>
+          </ol>
+          <p>
+            To check, open <code>C:\Windows\System32\drivers\etc\hosts</code> in Notepad run as
+            administrator. There should be no line naming <code>lancache.steamcontent.com</code>,
+            unless something else you use, such as a LANCache, put one there. If you ran either
+            command above, the registry value and the interface metric are yours to put back too.
+            Steam Boost's own settings and logs are in its data folder under <code>%APPDATA%</code>.
+          </p>
+
+          <h2 id="more">Something else</h2>
+          <p>
+            In Steam Boost, Settings has <b>Copy diagnostics</b>: it puts a report on the clipboard
+            with versions, settings, the hosts-file line, Steam's cache log lines and Steam Boost's
+            log. Paste it into an <a href="https://github.com/Abeey04/steam-boost/issues">issue</a>.
+            It names your connections and their local addresses, so look it over first. However it
+            went, <b>Tell us how it went</b> in Settings opens
+            <a href="https://github.com/Abeey04/steam-boost/discussions/2">Speed reports</a> with a
+            reply on the clipboard.
+          </p>
+          <div class="next">
+            <a class="btn" href="../how-it-works/">How it works</a>
+            <a class="btn" href="../changelog/">Changelog</a>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="../">
+            <img src="../favicon.svg" width="24" height="24" alt="" />
+            <span>Steam Boost</span>
+          </a>
+          <p>
+            Free software under the MIT License, built on networking code from
+            <a href="https://github.com/anmolkapil/plexo">Plexo</a> by Anmol Kapil.
+          </p>
+        </div>
+        <nav class="footer-pages" aria-label="Pages">
+          <a href="../how-it-works/">How it works</a>
+          <a href="../troubleshooting/">Troubleshooting</a>
+          <a href="../changelog/">Changelog</a>
+          <a href="../steam-deck/">Steam Deck and Linux</a>
+        </nav>
+        <nav class="footer-links" aria-label="Project">
+          <a href="https://github.com/Abeey04/steam-boost">Source on GitHub</a>
+          <a href="https://github.com/Abeey04/steam-boost/releases">Releases</a>
+          <a href="https://github.com/Abeey04/steam-boost/issues">Report a problem</a>
+          <a href="https://github.com/Abeey04/steam-boost/blob/main/LICENSE">License</a>
+        </nav>
+        <p class="footer-legal">
+          Steam Boost isn't affiliated with Valve Corporation. Steam and the Steam logo are
+          trademarks of Valve Corporation.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

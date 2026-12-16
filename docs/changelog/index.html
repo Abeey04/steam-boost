@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Steam Boost changelog: every version and what changed</title>
+    <meta
+      name="description"
+      content="What changed in each version of Steam Boost, from the project&#x27;s CHANGELOG.md: new features, fixes and the reasons for them."
+    />
+    <link rel="canonical" href="https://abeey04.github.io/steam-boost/changelog/" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Steam Boost" />
+    <meta property="og:url" content="https://abeey04.github.io/steam-boost/changelog/" />
+    <meta property="og:title" content="Steam Boost changelog: every version and what changed" />
+    <meta
+      property="og:description"
+      content="What changed in each version of Steam Boost, from the project&#x27;s CHANGELOG.md: new features, fixes and the reasons for them."
+    />
+    <meta property="og:image" content="https://abeey04.github.io/steam-boost/assets/og.png?v=2" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Steam Boost's window downloading over Wi-Fi and a phone at 8.4 MB/s together, beside the words: Every connection you have, on one Steam download."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0d11" media="(prefers-color-scheme: dark)" />
+    <link
+      rel="preload"
+      href="../fonts/archivo-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="../theme.css" />
+    <link rel="stylesheet" href="../styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Steam Boost",
+            "item": "https://abeey04.github.io/steam-boost/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Changelog",
+            "item": "https://abeey04.github.io/steam-boost/changelog/"
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <div class="container header-row">
+        <a class="brand" href="../" aria-label="Steam Boost, home">
+          <img src="../favicon.svg" width="28" height="28" alt="" />
+          <span>Steam Boost</span>
+        </a>
+        <nav class="nav" aria-label="Pages">
+          <a href="../how-it-works/">How it works</a>
+          <a href="../troubleshooting/">Troubleshooting</a>
+          <a href="../changelog/" aria-current="page">Changelog</a>
+          <a href="https://github.com/Abeey04/steam-boost">GitHub</a>
+        </nav>
+        <a class="btn btn-small btn-primary header-cta" href="../#download">Download</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <div class="container page-head">
+        <p class="eyebrow">Changelog</p>
+        <h1>What changed, version by version.</h1>
+        <p class="lede">
+          Each release, newest first. The same text is in CHANGELOG.md in the source, and each
+          version links to its release on GitHub, with the installers and their checksums.
+        </p>
+        <svg class="rule" viewBox="0 0 640 36" preserveAspectRatio="none" aria-hidden="true">
+          <path class="r-wifi" d="M0 6 H150 C230 6 230 18 310 18 H640" />
+          <path class="r-eth" d="M0 18 H310" />
+          <path class="r-phone" d="M0 30 H150 C230 30 230 18 310 18" />
+          <path class="r-steam" d="M310 18 H640" />
+        </svg>
+      </div>
+      <div class="container doc doc-single">
+        <div class="prose">
+          <section class="release" aria-labelledby="v0-2-2">
+            <h2 id="v0-2-2">0.2.2</h2>
+            <p>
+              The rest of 0.2: the game and the time saved, an installer for each kind of PC, and
+              updates from the window.
+            </p>
+            <ul>
+              <li>
+                The window names the game Steam is downloading, with its art, how far along it is,
+                the time left and the time the boost has saved on it, and under the chart, the time
+                saved over every download.
+              </li>
+              <li>
+                On Windows, a new version installs from the window: Update fetches it, Restart to
+                update puts it in. That works from this version on.
+              </li>
+              <li>
+                One installer for x64 PCs and one for Arm PCs, each about half the size of the
+                single one before. <code>steam-boost-setup.exe</code> is the x64 one.
+              </li>
+              <li>
+                Adapters for virtual machines, containers and VPNs are listed apart, under Other
+                adapters, and stay off unless switched on, so a VPN no longer carries Steam's
+                downloads unasked.
+              </li>
+              <li>
+                When another program has port 80, the window says which (IIS, Apache, Skype, …) and
+                what to do about it, rather than offering a netstat command.
+              </li>
+              <li>
+                Tell us how it went (in Settings, and Feedback at the bottom of the window) opens
+                the Speed reports discussion with a reply on the clipboard, filled in from what the
+                app saw.
+              </li>
+              <li>
+                Set up and Undo setup change the hosts file behind the administrator prompt itself,
+                so a change another program makes there meanwhile isn't lost. Uninstalling takes
+                Steam Boost's line out too.
+              </li>
+              <li>
+                Which connections reach the internet is read from <code>route print</code>, rather
+                than from a PowerShell started every 30 seconds.
+              </li>
+              <li>
+                Electron's fuses are set: the app can't be run as a plain Node.js, and only runs its
+                own, checked, files.
+              </li>
+              <li>
+                Under the chart, pieces that failed are counted as retried: each went to another
+                connection.
+              </li>
+            </ul>
+            <p>
+              <a href="https://github.com/Abeey04/steam-boost/releases/tag/v0.2.2"
+                >Release 0.2.2 on GitHub</a
+              >
+            </p>
+          </section>
+          <section class="release" aria-labelledby="v0-2-1">
+            <h2 id="v0-2-1">0.2.1</h2>
+            <p>The same app as 0.2.0, with downloads you can check.</p>
+            <ul>
+              <li>
+                Every file in a release comes with a build attestation: a signed record that this
+                repository's Release workflow built it, from the release's own commit. Check a
+                download against it with
+                <code>gh attestation verify &lt;file&gt; -R Abeey04/steam-boost</code>.
+              </li>
+              <li>The release notes say how to check a download, above each file's SHA-256.</li>
+            </ul>
+            <p>
+              <a href="https://github.com/Abeey04/steam-boost/releases/tag/v0.2.1"
+                >Release 0.2.1 on GitHub</a
+              >
+            </p>
+          </section>
+          <section class="release" aria-labelledby="v0-2-0">
+            <h2 id="v0-2-0">0.2.0</h2>
+            <p>The website's look, and a window that opens on what to do next.</p>
+            <ul>
+              <li>
+                Until Steam has used Steam Boost, the window opens on one card that says what will
+                change and the one thing to do: setting up and restarting Steam is one button. Once
+                Steam uses it, that card is a one-line summary.
+              </li>
+              <li>
+                While Steam downloads, a chip says what the other connections add on top of the
+                fastest one (&quot;+42% on top of Wi-Fi&quot;), and a bar shows each connection's
+                share of the speed.
+              </li>
+              <li>
+                Connections are called what they are, such as &quot;Phone (USB tethering)&quot;
+                rather than &quot;Ethernet 3&quot;, with the system's own name under them, and can
+                be renamed.
+              </li>
+              <li>
+                The window and the tray say Starting while the app opens, rather than showing the
+                setup steps or Off for a moment.
+              </li>
+              <li>
+                A new look, the same as the website's: the Archivo typeface, Wi-Fi in blue, a phone
+                in orange and Ethernet in purple wherever they show, rounder buttons, and switches
+                that are easier to see when off.
+              </li>
+              <li>
+                The chart's scale sits closer above the speed, so the chart uses more of its height,
+                and an idle chart no longer draws a line along the bottom.
+              </li>
+            </ul>
+            <p>
+              <a href="https://github.com/Abeey04/steam-boost/releases/tag/v0.2.0"
+                >Release 0.2.0 on GitHub</a
+              >
+            </p>
+          </section>
+          <section class="release" aria-labelledby="v0-1-1">
+            <h2 id="v0-1-1">0.1.1</h2>
+            <ul>
+              <li>
+                Screen readers announce only where things stand, the status line at the top of the
+                window, rather than reading out the speed and the chart every second.
+              </li>
+              <li>
+                The window's text is easier to read: the fine print, the green buttons, the update
+                notice's link and the amber and red text all meet WCAG AA contrast now, in both
+                themes.
+              </li>
+            </ul>
+            <p>
+              <a href="https://github.com/Abeey04/steam-boost/releases/tag/v0.1.1"
+                >Release 0.1.1 on GitHub</a
+              >
+            </p>
+          </section>
+          <section class="release" aria-labelledby="v0-1-0">
+            <h2 id="v0-1-0">0.1.0</h2>
+            <p>
+              The first release: a pre-release for Windows 10 and 11, with experimental macOS and
+              Linux builds.
+            </p>
+            <ul>
+              <li>
+                Steam's downloads split across every connection with a way to the internet, each
+                chunk on the connection that will finish it soonest.
+              </li>
+              <li>
+                One-click setup (one hosts-file line, behind the administrator prompt) and one-click
+                undo.
+              </li>
+              <li>
+                Restart Steam from the window, and a switch to the LAN address for a Steam that
+                won't use a cache on 127.0.0.1.
+              </li>
+              <li>
+                Per-connection switches and daily data caps, kept across restarts and reset at
+                midnight.
+              </li>
+              <li>
+                A live chart of each connection's speed, a tray icon, start with Windows, and an
+                update notice.
+              </li>
+              <li>HTTPS pass-through on port 443 for a Steam that talks HTTPS to its cache.</li>
+              <li>Copy diagnostics, for reporting problems.</li>
+              <li>
+                <code>steam-boost-cli</code>, the same engine as a command-line tool for Node.js 20
+                or newer.
+              </li>
+            </ul>
+            <p>
+              <a href="https://github.com/Abeey04/steam-boost/releases/tag/v0.1.0"
+                >Release 0.1.0 on GitHub</a
+              >
+            </p>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="../">
+            <img src="../favicon.svg" width="24" height="24" alt="" />
+            <span>Steam Boost</span>
+          </a>
+          <p>
+            Free software under the MIT License, built on networking code from
+            <a href="https://github.com/anmolkapil/plexo">Plexo</a> by Anmol Kapil.
+          </p>
+        </div>
+        <nav class="footer-pages" aria-label="Pages">
+          <a href="../how-it-works/">How it works</a>
+          <a href="../troubleshooting/">Troubleshooting</a>
+          <a href="../changelog/">Changelog</a>
+          <a href="../steam-deck/">Steam Deck and Linux</a>
+        </nav>
+        <nav class="footer-links" aria-label="Project">
+          <a href="https://github.com/Abeey04/steam-boost">Source on GitHub</a>
+          <a href="https://github.com/Abeey04/steam-boost/releases">Releases</a>
+          <a href="https://github.com/Abeey04/steam-boost/issues">Report a problem</a>
+          <a href="https://github.com/Abeey04/steam-boost/blob/main/LICENSE">License</a>
+        </nav>
+        <p class="footer-legal">
+          Steam Boost isn't affiliated with Valve Corporation. Steam and the Steam logo are
+          trademarks of Valve Corporation.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
