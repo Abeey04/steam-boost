@@ -440,6 +440,33 @@ test('with no network left, Steam is told to look elsewhere instead of left wait
   }
 })
 
+for (const [how, die] of Object.entries({
+  reset: (socket: Socket): void => void socket.resetAndDestroy(),
+  silent: (): void => {}
+})) {
+  test(`a request isn't lost on connections that died while they sat idle (${how})`, async () => {
+    const used = new WeakSet<Socket>()
+    const server = await startScriptedServer((socket) => {
+      if (used.has(socket)) return die(socket)
+      used.add(socket)
+      setTimeout(() => socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok'), 100)
+    })
+    const { boost, port } = await startBoost(server, () => [fibre], { responseTimeoutMs: 500 })
+    const ask = (id: number): ReturnType<typeof steamGet> =>
+      steamGet(port, `/depot/731/chunk/${id}`)
+    try {
+      // As many as Steam asks for at once. Then it's busy writing to disk for a while.
+      await Promise.all(Array.from({ length: 12 }, (_, id) => ask(id)))
+      assert.equal(server.requests.length, 12)
+      assert.equal((await ask(12)).status, 200)
+      assert.equal(server.requests.length, 14, 'one dead connection tried, then a new one')
+    } finally {
+      await boost.stop()
+      await server.close()
+    }
+  })
+}
+
 test('heartbeat, loops and requests that are not for Steam', async () => {
   const cdn = await startMockCdn({ links: {}, chunkCount: 1 })
   const { boost, port } = await startBoost(cdn, () => [fibre])

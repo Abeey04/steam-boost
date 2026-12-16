@@ -335,6 +335,13 @@ export interface ResponseStart {
  * Every new socket asks for the network as it is now, so one that comes back with a new
  * address is reached at that one.
  */
+/** Closes the sockets an agent keeps for reuse, not those in use. */
+function closeIdle(agent: HttpAgent): void {
+  for (const sockets of Object.values(agent.freeSockets)) {
+    for (const socket of sockets ?? []) socket.destroy()
+  }
+}
+
 export class StreamConnection {
   private readonly lifetime = new AbortController()
   private readonly http: HttpAgent
@@ -445,13 +452,14 @@ export class StreamConnection {
       const sentAt = Date.now()
       let answered = false
       let timedOut = false
+      const agent = secure ? this.https : this.http
       const options: ConnectOptions = {
         method,
         hostname: targetHost(target),
         port: target.port || undefined,
         path: `${target.pathname}${target.search}`,
         headers,
-        agent: secure ? this.https : this.http,
+        agent,
         connectSignal: signal
       }
       const req = (secure ? httpsRequest : httpRequest)(options, (res) => {
@@ -475,7 +483,12 @@ export class StreamConnection {
         settle()
         // A kept-alive socket the server closed while it sat idle only fails once used, so the
         // request gets one more go on a new socket (the retry Node documents for `reusedSocket`).
-        if (retryStale && req.reusedSocket && !timedOut && !signal?.aborted) {
+        const stale = req.reusedSocket && !signal?.aborted
+        // A new one, not the next idle one: the agent hands out the one used last, so the others
+        // have sat there for longer, and whatever ended it (a router that restarted, a phone's
+        // network that forgets quiet connections) ended them too.
+        if (stale) closeIdle(agent)
+        if (retryStale && stale && !timedOut) {
           resolve(this.send(target, headers, signal, false, method))
         } else {
           reject(asConnectionError(error))
