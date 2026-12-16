@@ -60,6 +60,9 @@ appImage:
 deb:
   artifactName: ${name}_${arch}.${ext}
 npmRebuild: false
+# Chromium's 55 translations are 50 MB unpacked and about 9 MB of the installer; the window is in
+# English only.
+electronLanguages: [en-US]
 # Electron's fuses, set in the binary as it's packaged: the app can't be made a plain Node.js
 # runtime (ELECTRON_RUN_AS_NODE, NODE_OPTIONS, --inspect), and runs only its own app.asar, checked
 # against the hash built into the executable. The app never forks, so nothing here needs those.

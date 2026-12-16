@@ -8,5 +8,8 @@
 !macro customUnInstall
   ${ifNot} ${isUpdated}
     ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --remove-hosts-line'
+    ; The updater's cache too: the installer keeps a copy of itself in it (about 115 MB, for
+    ; updates that download only what changed), and nothing else removes it.
+    RMDir /r "$LOCALAPPDATA\steam-boost-updater"
   ${endIf}
 !macroend

@@ -23,6 +23,8 @@
     "test": "node scripts/build.mjs --test",
     "test:ui": "playwright test",
     "ui": "node scripts/ui.mjs",
+    "site:changelog": "node scripts/site-changelog.mjs",
+    "site:demo": "node scripts/site-demo.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
