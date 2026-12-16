@@ -349,6 +349,7 @@ test('a Host or a path that only passes for Steam content is refused, and breaks
     const chunk = '/depot/731/chunk/0'
     // An ISP's own cache is still served.
     assert.equal(await status(chunk, 'steam.cache.isp.example'), 200)
+    assert.equal(await status(`${chunk}?t=1~acl=/depot/../x`, 'steam.cache.isp.example'), 200)
     // Not a host name any address can be found for; 127.0.0.1, spelled otherwise; this computer.
     assert.equal(await status(chunk, 'xn--a.steamcontent.com'), 400)
     assert.equal(await status(chunk, '0x7f.1'), 400)
@@ -359,7 +360,7 @@ test('a Host or a path that only passes for Steam content is refused, and breaks
     // A web page with a name of its own that resolves here, and Steam's user agent.
     const page = { Referer: 'http://evil.example/' }
     assert.equal(await status(chunk, 'evil.example', page), 403)
-    assert.equal(server.requests.length, 1)
+    assert.equal(server.requests.length, 2)
   } finally {
     await boost.stop()
     await server.close()

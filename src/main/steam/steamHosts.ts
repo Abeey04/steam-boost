@@ -111,7 +111,8 @@ export function judgeRequest(request: RequestFacts, options: JudgeOptions = {}):
   if (!request.path.startsWith('/')) {
     return { forward: false, status: 400, reason: 'not a path' }
   }
-  if (DOT_SEGMENT.test(request.path)) {
+  // Only the path: what follows the "?" is passed on as it is, an access token with dots included.
+  if (DOT_SEGMENT.test(request.path.split('?', 1)[0])) {
     return { forward: false, status: 400, reason: 'a path with dots in it' }
   }
   const parsed = parseHostHeader(request.hostHeader)
