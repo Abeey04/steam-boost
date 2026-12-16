@@ -86,6 +86,9 @@ const REFRESH_EVERY_TICKS = 4
 const LOCAL_ADDRESSES_MS = 5000
 /** A tick this late says the computer slept: nothing else keeps a timer waiting so long. */
 const SLEPT_MS = 10_000
+/** How long without any network before Steam is told, so that one that's only reconnecting isn't
+ * given up on. */
+const ALONE_MS = 15_000
 /** The app and the late tick can both say the computer woke: once is enough. */
 const WAKE_ONCE_MS = 1000
 const HELLO_TIMEOUT_MS = 10_000
@@ -295,6 +298,8 @@ export class SteamBoost {
   /** When the last tick came, by the steady clock and by the computer's (see onTick). */
   private tickedAt = { steady: 0, wall: 0 }
   private wokeAt = Number.NEGATIVE_INFINITY
+  /** Since when there has been no network to use; null: there is one. */
+  private aloneSince: number | null = null
   private localAddresses: { at: number; set: Set<string> } | null = null
   private lastRequestAt: number | null = null
   private done = 0
@@ -518,6 +523,21 @@ export class SteamBoost {
     for (const lane of this.lanes.values()) lane.tunnelSpeed = lane.tunnelMeter.read(now)
     if (++this.ticks % REFRESH_EVERY_TICKS === 0) this.refreshNetworks()
     else this.pump()
+    this.refuseIfAlone(now)
+  }
+
+  /** With every network gone, switched off or at its cap, Steam is told so, and goes back to its
+   * own servers. Left waiting, it would sit out its own timeout on every request. */
+  private refuseIfAlone(now: number): void {
+    if (this.lanes.size > 0) this.aloneSince = null
+    else this.aloneSince ??= now
+    if (this.aloneSince === null || now - this.aloneSince < ALONE_MS) return
+    for (const exchange of [...this.exchanges.values()]) {
+      this.settle(exchange)
+      this.dispatcher.cancelJob(exchange.jobId)
+      this.failed++
+      reply(exchange.res, 503, 'There is no network to fetch this over.')
+    }
   }
 
   private log(line: string): void {

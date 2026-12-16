@@ -410,6 +410,36 @@ for (const mode of ['portal', 'forbidden'] as const) {
   })
 }
 
+test('with no network left, Steam is told to look elsewhere instead of left waiting', async () => {
+  let networks: NetworkInterfaceInfo[] = []
+  const server = await startScriptedServer((socket) => {
+    socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok')
+  })
+  // Ten times as fast, for a wait of 15 s.
+  const now = (): number => performance.now() * 10
+  const { boost, port } = await startBoost(server, () => networks, { now })
+  const ask = async (): Promise<{ status: number; ms: number }> => {
+    const started = performance.now()
+    const signal = AbortSignal.timeout(4000)
+    const { status } = await steamGet(port, '/depot/731/chunk/0', { signal })
+    return { status, ms: performance.now() - started }
+  }
+  try {
+    const first = await ask()
+    assert.equal(first.status, 503)
+    assert.ok(first.ms > 1000, 'one that is only reconnecting gets a moment')
+    const second = await ask()
+    assert.equal(second.status, 503)
+    assert.ok(second.ms < 600, `${second.ms} ms`)
+    networks = [fibre]
+    boost.refreshNetworks()
+    assert.equal((await ask()).status, 200)
+  } finally {
+    await boost.stop()
+    await server.close()
+  }
+})
+
 test('heartbeat, loops and requests that are not for Steam', async () => {
   const cdn = await startMockCdn({ links: {}, chunkCount: 1 })
   const { boost, port } = await startBoost(cdn, () => [fibre])
