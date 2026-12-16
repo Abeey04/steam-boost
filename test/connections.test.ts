@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import type { NetworkInterfaceInfo } from '../src/shared/network'
-import type { CommandRunner } from '../src/main/network/commands'
+import { runCommand, type CommandRunner } from '../src/main/network/commands'
 import { parseArp, readConnectionDetails, usableDnsServers } from '../src/main/network/details'
 import { sharedLines, type SharedLine } from '../src/main/network/lines'
 import { parseIpconfig } from '../src/main/network/windowsAdapters'
+import {
+  keepBothConnections,
+  keepsOneConnection,
+  metricScript,
+  parseMetrics,
+  policyScript,
+  putBehindOthers
+} from '../src/main/network/windowsPolicy'
 
 // What's behind each connection: its router, DNS servers and data plan, which ones share a line, and
 // what Windows does with more than one. The output here is a real Windows 11 PC's, with every
@@ -366,3 +375,108 @@ test('connections through one router share a line, and two routers at one addres
   // Not looked up yet: nothing is said.
   assert.deepEqual(sharedLines([wifi, cabled], new Map()), [])
 })
+
+// --- What Windows does with more than one -------------------------------------------------------
+
+const POLICY = (value: string): string => `
+HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\WcmSvc\\GroupPolicy
+    fMinimizeConnections    REG_DWORD    ${value}
+
+`
+
+/** How a program that exits with an error rejects. */
+const exits =
+  (code: number | string): CommandRunner =>
+  () =>
+    Promise.reject(Object.assign(new Error('Command failed'), { code }))
+
+test('Windows keeps one connection unless its policy says 0', async () => {
+  const keepsOne = (run: CommandRunner): Promise<boolean | null> => keepsOneConnection(run, 'win32')
+  assert.equal(await keepsOne(windows({ reg: POLICY('0x0') })), false)
+  assert.equal(await keepsOne(windows({ reg: POLICY('0x1') })), true)
+  assert.equal(await keepsOne(windows({ reg: POLICY('0x3') })), true)
+  // "ERROR: The system was unable to find the specified registry key or value."
+  assert.equal(await keepsOne(exits(1)), true, 'the default')
+  assert.equal(await keepsOne(exits('ENOENT')), null, 'no reg.exe to ask')
+  assert.equal(await keepsOneConnection(exits(1), 'linux'), null)
+})
+
+test('letting Windows keep both is checked afterwards, and can be taken back', async () => {
+  const scripts: string[] = []
+  const agreed = async (script: string): Promise<void> => void scripts.push(script)
+  const declined = (): Promise<void> => Promise.reject(new Error('The operation was canceled.'))
+  await keepBothConnections(true, agreed, windows({ reg: POLICY('0x0') }))
+  await keepBothConnections(false, agreed, exits(1))
+  assert.deepEqual(scripts, [policyScript(true), policyScript(false)])
+  // Declined; or it ran, and the policy is as it was.
+  const wasnt = /wasn't changed/
+  await assert.rejects(keepBothConnections(true, declined, exits(1)), wasnt)
+  await assert.rejects(keepBothConnections(true, agreed, exits(1)), wasnt)
+  await assert.rejects(keepBothConnections(false, agreed, windows({ reg: POLICY('0x0') })), wasnt)
+})
+
+/** A phone (number 31) plugged in beside Wi-Fi. */
+const METRICS = (phoneMetric: number): string =>
+  `
+Idx     Met         MTU          State                Name
+---  ----------  ----------  ------------  ---------------------------
+  1          75  4294967295  connected     Loopback Pseudo-Interface 1
+ 22          10        1500  disconnected  VPN
+  4          40        1500  connected     Wi-Fi
+ 31${String(phoneMetric).padStart(12)}        1500  connected     Ethernet 3
+
+`.replace(/\n/g, '\r\n')
+
+test('a phone is put behind the other connections by its number, and that is checked', async () => {
+  assert.deepEqual(
+    [...parseMetrics(METRICS(25))],
+    [
+      [1, 75],
+      [22, 10],
+      [4, 40],
+      [31, 25]
+    ]
+  )
+  const scripts: string[] = []
+  const agreed = async (script: string): Promise<void> => void scripts.push(script)
+  await putBehindOthers(31, true, agreed, windows({ netsh: METRICS(500) }))
+  await putBehindOthers(31, false, agreed, windows({ netsh: METRICS(25) }))
+  assert.deepEqual(scripts, [
+    'Set-NetIPInterface -InterfaceIndex 31 -InterfaceMetric 500',
+    'Set-NetIPInterface -InterfaceIndex 31 -AutomaticMetric Enabled'
+  ])
+  const wasnt = /wasn't changed/
+  await assert.rejects(putBehindOthers(31, true, agreed, windows({ netsh: METRICS(25) })), wasnt)
+  await assert.rejects(putBehindOthers(31, false, agreed, windows({ netsh: METRICS(500) })), wasnt)
+  // Unplugged meanwhile, or no answer.
+  await assert.rejects(putBehindOthers(33, true, agreed, windows({ netsh: METRICS(25) })), wasnt)
+  await assert.rejects(putBehindOthers(31, true, agreed, exits(1)), wasnt)
+  // Only ever a number: this runs as administrator.
+  for (const index of [0, -1, 1.5, NaN, '31; calc' as unknown as number]) {
+    assert.throws(() => metricScript(index, true), /Not an adapter/)
+  }
+})
+
+test(
+  'Windows answers: its policy and metrics are read, and the scripts are PowerShell',
+  { skip: process.platform !== 'win32' && 'Windows only' },
+  async () => {
+    assert.equal(typeof (await keepsOneConnection()), 'boolean')
+    const metrics = await runCommand('netsh', ['interface', 'ipv4', 'show', 'interfaces'])
+    // The loopback adapter is always the first.
+    assert.ok(parseMetrics(metrics).has(1), metrics)
+    // Read, never run.
+    const scripts = [policyScript(true), policyScript(false), metricScript(31, true)].join('\n')
+    const errors = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '$e = $null; $null = [Management.Automation.Language.Parser]::ParseInput($env:SCRIPTS, [ref]$null, [ref]$e); $e | ForEach-Object { $_.Message }'
+      ],
+      { env: { ...process.env, SCRIPTS: scripts }, windowsHide: true, encoding: 'utf8' }
+    )
+    assert.equal(errors, '')
+  }
+)
