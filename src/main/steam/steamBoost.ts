@@ -71,6 +71,10 @@ const HOP_BY_HOP = new Set([
 const TICK_MS = 250
 const REFRESH_EVERY_TICKS = 4
 const LOCAL_ADDRESSES_MS = 5000
+/** A tick this late says the computer slept: nothing else keeps a timer waiting so long. */
+const SLEPT_MS = 10_000
+/** The app and the late tick can both say the computer woke: once is enough. */
+const WAKE_ONCE_MS = 1000
 const HELLO_TIMEOUT_MS = 10_000
 /** How much of a server's error page is kept, to pass on if no network does better. */
 const ERROR_BODY_BYTES = 64 * 1024
@@ -104,6 +108,8 @@ export interface SteamBoostOptions {
   upstreamHttpPort?: number
   upstreamTlsPort?: number
   resolveHost?: (host: string) => Promise<RemoteAddress[]>
+  /** Test seam: the clock that rates, rests and sleeps are measured on, in ms. */
+  now?: () => number
   onLog?: (line: string) => void
 }
 
@@ -126,6 +132,8 @@ interface Lane {
   /** Its addresses as they were when its sockets opened: a change means reconnecting. */
   key: string
   connection: StreamConnection
+  /** What it carried before it last started over (see startOver). */
+  bytesBefore: number
   tunnels: number
   tunnelBytes: number
   tunnelMeter: Meter
@@ -235,6 +243,9 @@ export class SteamBoost {
   private readonly tunnelClients = new Set<Socket>()
   private timer: NodeJS.Timeout | null = null
   private ticks = 0
+  /** When the last tick came, by the steady clock and by the computer's (see onTick). */
+  private tickedAt = { steady: 0, wall: 0 }
+  private wokeAt = Number.NEGATIVE_INFINITY
   private localAddresses: { at: number; set: Set<string> } | null = null
   private lastRequestAt: number | null = null
   private done = 0
@@ -243,11 +254,14 @@ export class SteamBoost {
   private recentHosts: string[] = []
   private readonly bufferLimit: number
   private readonly stallMs: number
+  /** Not Date.now(): setting the computer's clock back an hour would rest a network for an hour. */
+  private readonly now: () => number
 
   constructor(private readonly options: SteamBoostOptions) {
     this.dispatcher = new Dispatcher({ ...DEFAULT_POLICY, ...options.policy })
     this.bufferLimit = options.bufferLimitBytes ?? 4 * 1024 * 1024
     this.stallMs = options.stallTimeoutMs ?? 8000
+    this.now = options.now ?? (() => performance.now())
   }
 
   /** Opens its ports. Rejects, with nothing left open, when one can't be listened on. */
@@ -274,6 +288,7 @@ export class SteamBoost {
         this.log(`HTTPS pass-through is off: ${error instanceof Error ? error.message : error}`)
       }
     }
+    this.tickedAt = { steady: this.now(), wall: Date.now() }
     this.timer = setInterval(() => this.onTick(), TICK_MS)
     this.timer.unref?.()
     this.log(`listening on ${this.listening().http ?? '?'}`)
@@ -315,15 +330,18 @@ export class SteamBoost {
     return { http: where(this.http), tls: where(this.tls) }
   }
 
-  stats(now = Date.now()): SteamBoostStats {
-    const snapshots = new Map(this.dispatcher.snapshot(now).map((network) => [network.id, network]))
+  /** What it's doing now. (The time the app passes isn't used: rests are kept on `now`'s clock.) */
+  stats(_at?: number): SteamBoostStats {
+    const snapshots = new Map(
+      this.dispatcher.snapshot(this.now()).map((network) => [network.id, network])
+    )
     const networks: SteamBoostNetworkStatus[] = [...this.lanes.values()].map((lane) => {
       const snapshot = snapshots.get(lane.info.id)
       return {
         id: lane.info.id,
         label: lane.info.displayName,
         speedBytesPerSec: (snapshot?.speedBytesPerSec ?? 0) + lane.tunnelSpeed,
-        bytesTotal: (snapshot?.bytesTotal ?? 0) + lane.tunnelBytes,
+        bytesTotal: lane.bytesBefore + (snapshot?.bytesTotal ?? 0) + lane.tunnelBytes,
         inflight: snapshot?.inflight ?? 0,
         tunnels: lane.tunnels,
         resting: snapshot?.resting ?? false
@@ -343,6 +361,46 @@ export class SteamBoost {
       bytesTotal: networks.reduce((sum, network) => sum + network.bytesTotal, 0),
       networks,
       recentHosts: [...this.recentHosts]
+    }
+  }
+
+  /**
+   * Call this when the computer wakes (Electron: powerMonitor's 'resume'). Every connection from
+   * before it slept is dead, but nothing says so: requests wait on them until their timeouts run
+   * out, and all those failures at once then rest the networks. So every connection is dropped,
+   * what was in flight starts again on new ones, and the rates and rests from before are forgotten.
+   * Safe to call at any time, more than once too. A late tick calls it by itself (see onTick), so
+   * a boost that nobody tells still notices.
+   */
+  wake(): void {
+    const now = this.now()
+    this.tickedAt = { steady: now, wall: Date.now() }
+    if (!this.http || now - this.wokeAt < WAKE_ONCE_MS) return
+    this.wokeAt = now
+    this.log('the computer woke up: connecting again')
+    this.startOver(new Set(this.lanes.keys()))
+    this.refreshNetworks()
+  }
+
+  /** Takes networks back to when they joined, for when their sockets are known to be dead: drops
+   * those, hands back the requests on them to be fetched again, which counts against nobody, and
+   * forgets their rates and rests. refreshNetworks has to follow, to put them to work again. */
+  private startOver(ids: ReadonlySet<string>): void {
+    const now = this.now()
+    for (const network of this.dispatcher.snapshot(now)) {
+      const lane = this.lanes.get(network.id)
+      if (lane && ids.has(network.id)) lane.bytesBefore += network.bytesTotal
+    }
+    // The dispatcher hands back what a network was fetching when it leaves: these leave for a moment.
+    const staying = this.dispatcher.networkIds().filter((id) => !ids.has(id))
+    for (const attemptId of this.dispatcher.setNetworks(staying)) this.stopRun(attemptId)
+    // Told the time while they're gone, so hours asleep aren't taken for hours of moving nothing.
+    this.dispatcher.tick(now)
+    for (const id of ids) {
+      const lane = this.lanes.get(id)
+      if (!lane) continue
+      lane.connection.reconnect()
+      lane.tunnelMeter = new Meter()
     }
   }
 
@@ -386,6 +444,7 @@ export class SteamBoost {
         connectTimeoutMs: this.options.connectTimeoutMs ?? 8000,
         resolveHost: this.options.resolveHost
       }),
+      bytesBefore: 0,
       tunnels: 0,
       tunnelBytes: 0,
       tunnelMeter: new Meter(),
@@ -394,7 +453,12 @@ export class SteamBoost {
   }
 
   private onTick(): void {
-    const now = Date.now()
+    const now = this.now()
+    const wall = Date.now()
+    // Both clocks, since not every computer's steady one runs on while it sleeps.
+    const late = Math.max(now - this.tickedAt.steady, wall - this.tickedAt.wall)
+    this.tickedAt = { steady: now, wall }
+    if (late > SLEPT_MS) return this.wake()
     this.dispatcher.tick(now)
     for (const lane of this.lanes.values()) lane.tunnelSpeed = lane.tunnelMeter.read(now)
     if (++this.ticks % REFRESH_EVERY_TICKS === 0) this.refreshNetworks()
@@ -410,7 +474,7 @@ export class SteamBoost {
     if (this.options.allowLan) return true
     const address = (socket.remoteAddress ?? '').replace(/^::ffff:/i, '')
     if (address === '::1' || address.startsWith('127.')) return true
-    const now = Date.now()
+    const now = this.now()
     if (!this.localAddresses || now - this.localAddresses.at > LOCAL_ADDRESSES_MS) {
       const set = new Set<string>()
       for (const list of Object.values(networkInterfaces())) {
@@ -422,7 +486,6 @@ export class SteamBoost {
   }
 
   private onRequest(req: IncomingMessage, res: ServerResponse): void {
-    const now = Date.now()
     if (!this.allowed(req.socket)) {
       this.rejected++
       return reply(res, 403, 'This Steam boost only serves this computer.')
@@ -435,7 +498,7 @@ export class SteamBoost {
     }
     // What it's doing, for `steam-boost-cli check` (see src/cli/cli.ts).
     if (path === STATUS_PATH) {
-      const body = Buffer.from(JSON.stringify(this.stats(now)))
+      const body = Buffer.from(JSON.stringify(this.stats()))
       res.writeHead(200, { 'content-type': 'application/json', 'content-length': body.length })
       res.end(body)
       return
@@ -460,7 +523,7 @@ export class SteamBoost {
     }
     // Only a request it forwards is Steam using the boost: a heartbeat, a status check or a
     // refused request says nothing about Steam.
-    this.lastRequestAt = now
+    this.lastRequestAt = Date.now()
     this.noteHost(verdict.target.host)
     const method = req.method?.toUpperCase() === 'HEAD' ? 'HEAD' : 'GET'
     const exchange: Exchange = {
@@ -497,14 +560,14 @@ export class SteamBoost {
 
   /** Starts whatever the dispatcher says should start now. */
   private pump(): void {
-    for (const action of this.dispatcher.schedule(Date.now())) this.begin(action)
+    for (const action of this.dispatcher.schedule(this.now())) this.begin(action)
   }
 
   private begin(action: StartAction): void {
     const exchange = this.exchanges.get(action.jobId)
     const lane = this.lanes.get(action.networkId)
     if (!exchange || exchange.settled || exchange.committed !== null || !lane) {
-      this.dispatcher.onFinish(action.attemptId, 'cancelled', Date.now())
+      this.dispatcher.onFinish(action.attemptId, 'cancelled', this.now())
       return
     }
     const run: Run = {
@@ -544,7 +607,7 @@ export class SteamBoost {
       status === 304 ||
       (status >= 100 && status < 200)
     const serverError = status >= 500 || status === 429
-    this.dispatcher.onHeaders(run.attemptId, bodyless ? 0 : length, Date.now())
+    this.dispatcher.onHeaders(run.attemptId, bodyless ? 0 : length, this.now())
 
     const failed = (error?: Error): void => {
       if (error) this.log(`${run.networkId}: ${exchange.url.host} ${error.message}`)
@@ -591,7 +654,7 @@ export class SteamBoost {
       if (run.done) return
       arm()
       received += chunk.length
-      this.dispatcher.onBytes(run.attemptId, chunk.length, Date.now())
+      this.dispatcher.onBytes(run.attemptId, chunk.length, this.now())
       if (exchange.committed === run.attemptId) {
         if (!exchange.res.write(chunk)) {
           hold()
@@ -644,7 +707,7 @@ export class SteamBoost {
     this.dispatcher.noHedges(exchange.jobId)
     for (const otherId of [...exchange.runs.keys()]) {
       if (otherId === run.attemptId) continue
-      this.dispatcher.onFinish(otherId, 'cancelled', Date.now())
+      this.dispatcher.onFinish(otherId, 'cancelled', this.now())
       this.stopRun(otherId)
     }
     exchange.res.writeHead(status, { ...headers, [LOOP_HEADER]: carriedBy(run.networkId) })
@@ -658,7 +721,7 @@ export class SteamBoost {
     if (outcome !== 'ok') run.upstream?.destroy()
     exchange.runs.delete(run.attemptId)
     this.runIndex.delete(run.attemptId)
-    const now = Date.now()
+    const now = this.now()
 
     if (exchange.settled) {
       this.dispatcher.onFinish(run.attemptId, 'cancelled', now)
@@ -771,7 +834,7 @@ export class SteamBoost {
 
   /** The network for a new pass-through connection: the one with the fewest for its speed. */
   private tunnelLane(): Lane | null {
-    const now = Date.now()
+    const now = this.now()
     const snapshots = new Map(this.dispatcher.snapshot(now).map((network) => [network.id, network]))
     let fastest = 0
     for (const lane of this.lanes.values()) {

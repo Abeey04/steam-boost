@@ -9,7 +9,7 @@ import {
   type ServerResponse
 } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
-import { createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net'
+import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { NetworkInterfaceInfo } from '../src/shared/network'
 import { STEAM_USER_AGENT } from '../src/main/steam/steamHosts'
@@ -194,6 +194,51 @@ export async function startMockCdn({
         s.closeAllConnections()
         await new Promise<void>((resolve) => s.close(() => resolve()))
       }
+    }
+  }
+}
+
+export interface Relay {
+  port: number
+  /** Every connection open now goes dead without closing, as the sockets of a computer that slept
+   * or a router that restarted do: nothing more comes through it, and nothing says so. */
+  goSilent(): void
+  close(): Promise<void>
+}
+
+/** Stands between the boost and a server, passing connections on from the address they came from. */
+export async function startRelay(port: number): Promise<Relay> {
+  const pairs = new Set<[Socket, Socket]>()
+  const server = createTcpServer((near) => {
+    const far = connect({ host: '127.0.0.1', port, localAddress: near.remoteAddress })
+    const pair: [Socket, Socket] = [near, far]
+    pairs.add(pair)
+    for (const socket of pair) {
+      socket.on('error', () => {})
+      socket.on('close', () => {
+        near.destroy()
+        far.destroy()
+        pairs.delete(pair)
+      })
+    }
+    near.pipe(far).pipe(near)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return {
+    port: (server.address() as AddressInfo).port,
+    goSilent: () => {
+      for (const [near, far] of pairs) {
+        near.unpipe(far).pause()
+        far.unpipe(near).pause()
+      }
+    },
+    close: async () => {
+      for (const [near, far] of pairs) {
+        near.destroy()
+        far.destroy()
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()))
     }
   }
 }

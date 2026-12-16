@@ -21,6 +21,7 @@ import {
   loopbackNetwork,
   runSteamClient,
   startMockCdn,
+  startRelay,
   steamGet,
   type Link,
   type MockCdn
@@ -153,6 +154,42 @@ test('a network that leaves is let go of, and its requests finish over the other
     await cdn.close()
   }
 })
+
+for (const told of [true, false]) {
+  test(`after a sleep, downloads carry on at once (${told ? 'the app says so' : 'a late tick says so'})`, async (t) => {
+    const cdn = await startMockCdn({ links: { '127.0.0.2': FIBRE, '127.0.0.3': PHONE } })
+    const relay = await startRelay(cdn.port)
+    let asleep = 0
+    const { boost, port } = await startBoost(cdn, () => [fibre, phone], {
+      upstreamHttpPort: relay.port,
+      // As in the app: a connection that says nothing more is only given up on after this long.
+      stallTimeoutMs: 8000,
+      now: () => performance.now() + asleep
+    })
+    try {
+      const run = runSteamClient({ port, ids: cdn.ids, seconds: 8 })
+      await sleep(3000)
+      const before = boost.stats().bytesTotal
+      relay.goSilent()
+      if (told) boost.wake()
+      else asleep = 8 * 60 * 60 * 1000
+      await sleep(3000)
+      const stats = boost.stats()
+      const rate = (stats.bytesTotal - before) / 3
+      t.diagnostic(`${mbps(rate)} over the 3 s after waking`)
+      assert.ok(rate > 0.6 * 8 * MB, mbps(rate))
+      assert.ok(stats.bytesTotal > before, 'what it carried before is still counted')
+      assert.ok(stats.networks.every((network) => !network.resting))
+      const result = await run
+      assert.equal(result.errors, 0)
+      assert.equal(result.corrupt, 0)
+    } finally {
+      await boost.stop()
+      await relay.close()
+      await cdn.close()
+    }
+  })
+}
 
 test('a server error over one network is retried over another', async () => {
   const cdn = await startMockCdn({
