@@ -22,7 +22,7 @@ import { diagnosticsReport } from './diagnostics'
 import { initLog, log, logDirectory, recentLog } from './logger'
 import { NetworkMonitor } from './network/interfaces'
 import { speedReport, systemName } from './report'
-import { SettingsStore, withNetwork, withSettings } from './settings'
+import { SettingsStore, withDismissed, withNetwork, withSettings } from './settings'
 import { findSteamDir, readContentLogTail } from './steam/contentLog'
 import { editHostsElevated } from './steam/elevatedHosts'
 import { findGameArt } from './steam/games'
@@ -109,6 +109,7 @@ function currentState(): AppState | null {
     settings: settings.current,
     boost: controller.current.boost,
     networks: controller.current.networks,
+    advice: [],
     update,
     canStartAtLogin: process.platform === 'win32' || process.platform === 'darwin'
   }
@@ -195,6 +196,13 @@ function registerIpc(store: SettingsStore, boost: BoostController): void {
     await boost.refreshNetworks()
     broadcast()
   })
+  ipcMain.handle(IPC.getHistory, () => [])
+  ipcMain.handle(IPC.dismissAdvice, async (_event, id: unknown) => {
+    if (typeof id !== 'string' || !id) return
+    await store.set(withDismissed(store.current, id))
+    broadcast()
+  })
+  ipcMain.handle(IPC.fixAdvice, () => undefined)
   ipcMain.handle(IPC.retry, () => boost.apply(true))
   ipcMain.handle(IPC.setUp, () => boost.setUp())
   ipcMain.handle(IPC.tearDown, () => boost.tearDown())

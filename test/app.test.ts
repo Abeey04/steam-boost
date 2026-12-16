@@ -537,11 +537,18 @@ test('diagnostics hold the status, the networks, the hosts line and the logs', (
         enabled: true,
         dailyCapBytes: 2 * 1024 * MB,
         usedTodayBytes: 2 * 1024 * MB,
+        monthlyCapBytes: null,
+        monthStartDay: 1,
+        usedThisMonthBytes: 0,
+        cappedBy: null,
+        limitBytesPerSec: null,
+        metered: null,
         speedBytesPerSec: 0,
         inflight: 0,
         resting: false
       }
     ],
+    advice: [],
     update: null,
     canStartAtLogin: true
   }
@@ -872,6 +879,12 @@ test('"Tell us how it went" fills in a speed report, without addresses', () => {
     enabled: true,
     dailyCapBytes: null,
     usedTodayBytes: 0,
+    monthlyCapBytes: null,
+    monthStartDay: 1,
+    usedThisMonthBytes: 0,
+    cappedBy: null,
+    limitBytesPerSec: null,
+    metered: null,
     speedBytesPerSec,
     inflight: 0,
     resting: false
@@ -900,6 +913,7 @@ test('"Tell us how it went" fills in a speed report, without addresses', () => {
       view('Wi-Fi', 'Wi-Fi', '192.168.1.5', 6.2 * MB),
       view('Ethernet 3', 'Phone (USB tethering)', '192.168.42.17', 2.5 * MB)
     ],
+    advice: [],
     update: null,
     canStartAtLogin: true
   }

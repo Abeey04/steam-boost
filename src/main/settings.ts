@@ -10,7 +10,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   httpsPassthrough: true,
   networks: {},
   startAtLogin: false,
-  closeToTray: true
+  closeToTray: true,
+  notifications: true,
+  dismissedAdvice: []
 }
 
 const MAX_NETWORKS = 64
@@ -19,6 +21,8 @@ const MAX_ID_LENGTH = 256
 const MAX_CAP_BYTES = 1024 ** 5
 /** Characters in a name given to a network: enough for "Mum's phone hotspot", short enough to fit. */
 const MAX_NAME_LENGTH = 40
+/** Advice waved away, by id: one per connection or pair of them, so a few dozen is plenty. */
+const MAX_DISMISSED = 100
 
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -59,6 +63,14 @@ function sanitizeNetworks(value: unknown): Record<string, NetworkSettings> {
   return networks
 }
 
+function sanitizeDismissed(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const ids = value.filter(
+    (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= MAX_ID_LENGTH
+  )
+  return [...new Set(ids)].slice(-MAX_DISMISSED)
+}
+
 export function sanitizeSettings(raw: unknown): AppSettings {
   const input = record(raw)
   const bool = (key: keyof AppSettings): boolean =>
@@ -69,14 +81,22 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     httpsPassthrough: bool('httpsPassthrough'),
     networks: sanitizeNetworks(input['networks']),
     startAtLogin: bool('startAtLogin'),
-    closeToTray: bool('closeToTray')
+    closeToTray: bool('closeToTray'),
+    notifications: bool('notifications'),
+    dismissedAdvice: sanitizeDismissed(input['dismissedAdvice'])
   }
 }
 
 /** `settings` with `patch` taken in; anything in it that doesn't belong is dropped. */
 export function withSettings(settings: AppSettings, patch: SettingsPatch): AppSettings {
   const { networks: _ignored, ...rest } = record(patch) as SettingsPatch & { networks?: unknown }
-  return sanitizeSettings({ ...settings, ...rest, networks: settings.networks })
+  const { networks, dismissedAdvice } = settings
+  return sanitizeSettings({ ...settings, ...rest, networks, dismissedAdvice })
+}
+
+/** `settings` with advice `id` waved away. */
+export function withDismissed(settings: AppSettings, id: string): AppSettings {
+  return sanitizeSettings({ ...settings, dismissedAdvice: [...settings.dismissedAdvice, id] })
 }
 
 /** `settings` with network `id` changed by `patch`. */

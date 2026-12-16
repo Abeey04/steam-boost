@@ -24,5 +24,8 @@ export interface NetworkInterfaceInfo {
   kind: NetworkInterfaceKind
   /** For a virtual machine, a container or a VPN (main/network/names.ts): off until switched on. */
   virtual?: boolean
+  /** The DNS servers the OS uses on it, when known: the engine asks them, over it, where its
+   * downloads should come from. */
+  dnsServers?: string[]
   mac?: string
 }

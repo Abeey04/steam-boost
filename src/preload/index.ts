@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { AppState, RestartResult, SteamBoostApi } from '../shared/boost'
+import type { AppState, RestartResult, SpeedSample, SteamBoostApi } from '../shared/boost'
 import { IPC } from '../shared/ipc'
 
 // The window's only way to the main process: window.steamBoost, nothing more.
@@ -15,6 +15,9 @@ const api: SteamBoostApi = {
   },
   updateSettings: (patch) => ipcRenderer.invoke(IPC.updateSettings, patch),
   setNetwork: (id, patch) => ipcRenderer.invoke(IPC.setNetwork, id, patch),
+  getHistory: () => ipcRenderer.invoke(IPC.getHistory) as Promise<SpeedSample[]>,
+  dismissAdvice: (id) => ipcRenderer.invoke(IPC.dismissAdvice, id),
+  fixAdvice: (id) => ipcRenderer.invoke(IPC.fixAdvice, id),
   retry: () => ipcRenderer.invoke(IPC.retry),
   setUp: () => ipcRenderer.invoke(IPC.setUp),
   tearDown: () => ipcRenderer.invoke(IPC.tearDown),

@@ -528,6 +528,12 @@ export class BoostController {
           enabled: enabledFor(iface, own),
           dailyCapBytes: own.dailyCapBytes ?? null,
           usedTodayBytes: this.deps.usage.usedToday(iface.id),
+          monthlyCapBytes: own.monthlyCapBytes ?? null,
+          monthStartDay: own.monthStartDay ?? 1,
+          usedThisMonthBytes: 0,
+          cappedBy: null,
+          limitBytesPerSec: own.limitBytesPerSec ?? null,
+          metered: null,
           speedBytesPerSec: live?.speedBytesPerSec ?? 0,
           inflight: live?.inflight ?? 0,
           resting: live?.resting ?? false

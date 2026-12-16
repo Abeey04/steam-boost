@@ -34,7 +34,7 @@ export type HostsEntry = 'set' | 'missing' | 'elsewhere' | 'unknown'
  * - active: carries Steam's requests.
  * - off: switched off here.
  * - no-route: has no way to the internet (no default gateway), so it can't reach Steam.
- * - capped: has used its daily cap. */
+ * - capped: has used its daily or monthly cap (`cappedBy` says which). */
 export type NetworkRole = 'active' | 'off' | 'no-route' | 'capped'
 
 export interface NetworkView {
@@ -57,6 +57,18 @@ export interface NetworkView {
   dailyCapBytes: number | null
   /** What it has carried today (the computer's local day) for Steam Boost. */
   usedTodayBytes: number
+  monthlyCapBytes: number | null
+  /** The day its month starts on, 1 to 31 (NetworkSettings.monthStartDay). */
+  monthStartDay: number
+  /** What it has carried for Steam Boost since its month last started. */
+  usedThisMonthBytes: number
+  /** The cap that stopped it, when its role is capped. */
+  cappedBy: 'day' | 'month' | null
+  /** The most Steam Boost takes over it, in bytes a second; null: as fast as it goes. */
+  limitBytesPerSec: number | null
+  /** Whether its data may cost money: what the OS says, else true for a phone. Null: can't be
+   * told. */
+  metered: boolean | null
   speedBytesPerSec: number
   inflight: number
   resting: boolean
@@ -71,6 +83,13 @@ export interface NetworkSettings {
   enabled?: boolean
   /** Bytes a day; unset: no cap. */
   dailyCapBytes?: number
+  /** Bytes a month, counted from `monthStartDay`; unset: no cap. */
+  monthlyCapBytes?: number
+  /** The day of the month its data plan starts again, 1 to 31 (the last day of a shorter month);
+   * unset: the 1st. */
+  monthStartDay?: number
+  /** The most Steam Boost takes over it, in bytes a second; unset: as fast as it goes. */
+  limitBytesPerSec?: number
   /** A name of its own ("Home fibre"); unset: what it is. */
   name?: string
 }
@@ -87,7 +106,49 @@ export interface AppSettings {
   startAtLogin: boolean
   /** Closing the window keeps the boost running in the tray. */
   closeToTray: boolean
+  /** Says so when a download finishes or a connection reaches its cap, while the window isn't
+   * showing. */
+  notifications: boolean
+  /** Advice waved away for good, by id (Advice.id). */
+  dismissedAdvice: string[]
 }
+
+/** Something in the way of a faster download, or of a phone's data, that the person at the PC can
+ * do something about. The window says each in a sentence, with what to do about it:
+ * - same-line: these connections go through one router, so they share one internet line and add
+ *   nothing to each other. `sure`: known by the router itself (its MAC address), not only by
+ *   matching addresses.
+ * - windows-drops-wifi: Windows keeps one internet connection, as it does by default, and drops
+ *   Wi-Fi when a cable or a phone is plugged in. Fixable here.
+ * - metered-is-default: everything this PC does goes over this metered connection, not only
+ *   Steam's downloads. Fixable here.
+ * - metered-no-cap: a metered connection is in use, and nothing limits what it may cost.
+ * - vpn: a VPN has this PC's traffic, which slows Steam's downloads or stops the other
+ *   connections.
+ * - steam-not-using: Steam is downloading, but its requests aren't coming here any more. */
+export type Advice = {
+  /** The same for the same thing about the same connections: what dismissing it is kept by. */
+  id: string
+  /** Whether fixAdvice can put it right, behind the administrator prompt. */
+  fixable: boolean
+} & (
+  | { kind: 'same-line'; networkIds: string[]; sure: boolean }
+  | { kind: 'windows-drops-wifi' }
+  | { kind: 'metered-is-default'; networkId: string }
+  | { kind: 'metered-no-cap'; networkId: string }
+  | { kind: 'vpn'; networkId: string }
+  | { kind: 'steam-not-using' }
+)
+
+/** A second of the chart: each connection's speed then, by network id. */
+export interface SpeedSample {
+  time: number
+  speeds: Record<string, number>
+}
+
+/** How much of the past the main process keeps for the chart, so a window opened later still
+ * shows it. */
+export const HISTORY_SECONDS = 60
 
 /** The game Steam is downloading, from Steam's own files (main/steam/games.ts). */
 export interface GameDownload {
@@ -153,6 +214,8 @@ export interface AppState {
   settings: AppSettings
   boost: BoostStatus
   networks: NetworkView[]
+  /** What's worth doing something about, the most important first, without what was dismissed. */
+  advice: Advice[]
   update: UpdateInfo | null
   /** Whether "start with the computer" can be offered here (not on Linux). */
   canStartAtLogin: boolean
@@ -162,11 +225,17 @@ export interface NetworkPatch {
   enabled?: boolean
   /** Null removes the cap. */
   dailyCapBytes?: number | null
+  /** Null removes the cap. */
+  monthlyCapBytes?: number | null
+  /** Null goes back to the 1st. */
+  monthStartDay?: number | null
+  /** Null removes the limit. */
+  limitBytesPerSec?: number | null
   /** Null goes back to the name it has by default. */
   name?: string | null
 }
 
-export type SettingsPatch = Partial<Omit<AppSettings, 'networks'>>
+export type SettingsPatch = Partial<Omit<AppSettings, 'networks' | 'dismissedAdvice'>>
 
 /** - restarted: Steam exited and was started again.
  * - started: Steam wasn't running; it was started.
@@ -181,6 +250,13 @@ export interface SteamBoostApi {
   onState(listener: (state: AppState) => void): () => void
   updateSettings(patch: SettingsPatch): Promise<void>
   setNetwork(id: string, patch: NetworkPatch): Promise<void>
+  /** The last HISTORY_SECONDS of speeds, oldest first, for a window that has just opened. */
+  getHistory(): Promise<SpeedSample[]>
+  /** Doesn't show this advice again. */
+  dismissAdvice(id: string): Promise<void>
+  /** Puts right what a fixable advice is about, behind the OS's administrator prompt. Rejects with
+   * a message to show when it couldn't. */
+  fixAdvice(id: string): Promise<void>
   /** Starts the boost again after it couldn't (port 80 was taken, say). */
   retry(): Promise<void>
   /** Points Steam here: one hosts-file line, behind the OS's administrator prompt. Rejects with a
