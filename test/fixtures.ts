@@ -9,6 +9,7 @@ import {
   type ServerResponse
 } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
+import { createSocket } from 'node:dgram'
 import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { NetworkInterfaceInfo } from '../src/shared/network'
@@ -243,6 +244,58 @@ export async function startRelay(port: number): Promise<Relay> {
   }
 }
 
+export interface MockDns {
+  /** "127.0.0.1:53123", for NetworkInterfaceInfo.dnsServers. */
+  server: string
+  /** Every IPv4 question asked, and the address it came from. */
+  asked: { name: string; from: string }[]
+  close(): Promise<void>
+}
+
+/** A DNS server on loopback. `answer` gives a name's IPv4 addresses (none: no such name), or
+ * 'silence'. */
+export async function startMockDns(
+  answer: (name: string) => string[] | 'silence',
+  { delayMs = 0 } = {}
+): Promise<MockDns> {
+  const asked: MockDns['asked'] = []
+  const socket = createSocket('udp4')
+  socket.on('message', (query, from) => {
+    const labels: string[] = []
+    let at = 12
+    while (query[at] > 0) {
+      labels.push(query.toString('latin1', at + 1, at + 1 + query[at]))
+      at += 1 + query[at]
+    }
+    const question = query.subarray(12, at + 5)
+    const isA = question.readUInt16BE(question.length - 4) === 1
+    const name = labels.join('.').toLowerCase()
+    if (isA) asked.push({ name, from: from.address })
+    const found = answer(name)
+    if (found === 'silence') return
+    const addresses = isA ? found : []
+    const head = Buffer.alloc(12)
+    query.copy(head, 0, 0, 2)
+    head.writeUInt16BE(found.length > 0 ? 0x8180 : 0x8183, 2)
+    head.writeUInt16BE(1, 4)
+    head.writeUInt16BE(addresses.length, 6)
+    const records = addresses.map((address) =>
+      // The question's name again, type A, class IN, for 60 s, four bytes.
+      Buffer.from([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, ...address.split('.').map(Number)])
+    )
+    const reply = Buffer.concat([head, question, ...records])
+    setTimeout(() => socket.send(reply, from.port, from.address), delayMs)
+  })
+  socket.on('error', () => {})
+  socket.bind(0, '127.0.0.1')
+  await once(socket, 'listening')
+  return {
+    server: `127.0.0.1:${socket.address().port}`,
+    asked,
+    close: () => new Promise((resolve) => socket.close(() => resolve()))
+  }
+}
+
 export interface ScriptedServer {
   port: number
   /** The head of every request so far. */
@@ -255,7 +308,8 @@ export interface ScriptedServer {
 /** A server that answers each request however `answer` writes it on the socket, right or wrong:
  * for the answers a real HTTP server wouldn't give. */
 export async function startScriptedServer(
-  answer: (socket: Socket, head: string) => void
+  answer: (socket: Socket, head: string) => void,
+  listen = { host: '127.0.0.1', port: 0 }
 ): Promise<ScriptedServer> {
   const requests: string[] = []
   const sockets = new Set<Socket>()
@@ -274,7 +328,7 @@ export async function startScriptedServer(
       }
     })
   })
-  server.listen(0, '127.0.0.1')
+  server.listen(listen.port, listen.host)
   await once(server, 'listening')
   return {
     port: (server.address() as AddressInfo).port,

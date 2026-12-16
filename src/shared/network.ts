@@ -21,6 +21,10 @@ export interface NetworkInterfaceInfo {
    * Sharing Device"), macOS's hardware port. Linux has none. */
   description?: string
   addresses: NetworkAddress[]
+  /** The DNS servers the OS has for this connection, in its order ("192.168.42.129"): content
+   * servers' names are asked of these, over the connection (main/network/resolver.ts). Unset or
+   * empty: the OS's own lookup is all there is. */
+  dnsServers?: string[]
   kind: NetworkInterfaceKind
   /** For a virtual machine, a container or a VPN (main/network/names.ts): off until switched on. */
   virtual?: boolean

@@ -18,7 +18,7 @@ import type { NetworkInterfaceInfo } from '../../shared/network'
 import type { SteamBoostNetworkStatus } from '../../shared/boost'
 import { Meter } from './meter'
 import { deviceBindingSupported } from '../network/deviceBinding'
-import { connectOnInterface, StreamConnection, type RemoteAddress } from '../network/routes'
+import { StreamConnection, type RemoteAddress } from '../network/routes'
 import {
   DEFAULT_POLICY,
   Dispatcher,
@@ -104,7 +104,8 @@ export interface SteamBoostOptions {
   /** How long a request may take to get its response headers, connecting included. */
   responseTimeoutMs?: number
   connectTimeoutMs?: number
-  /** Test seams: where content servers listen, and how their names resolve. */
+  /** Test seams: where content servers listen, and what the OS's lookup says their addresses are
+   * (a network's own dnsServers are asked as well, see network/resolver.ts). */
   upstreamHttpPort?: number
   upstreamTlsPort?: number
   resolveHost?: (host: string) => Promise<RemoteAddress[]>
@@ -858,14 +859,10 @@ export class SteamBoost {
     lane.tunnels++
     let upstream: Socket
     try {
-      upstream = await connectOnInterface(
-        lane.info,
+      upstream = await lane.connection.connect(
         host,
         this.options.upstreamTlsPort ?? 443,
-        null,
-        this.options.connectTimeoutMs ?? 8000,
-        controller.signal,
-        this.options.resolveHost
+        controller.signal
       )
     } catch (error) {
       lane.tunnels--
