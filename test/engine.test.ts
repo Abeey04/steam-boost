@@ -905,3 +905,97 @@ test('an HTTPS connection that names the cache itself is refused, not passed on 
     await boost.stop()
   }
 })
+
+test('through faults of every kind no answer is wrong, and everything settles after them', async (t) => {
+  // The same faults each time: a failure can be looked into.
+  let seed = 7
+  const random = (): number => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]
+
+  const all = [fibre, phone, loopbackNetwork('third', '127.0.0.4')]
+  const links = {
+    '127.0.0.2': { bytesPerSec: 12 * MB, latencyMs: 8 },
+    '127.0.0.3': { bytesPerSec: 5 * MB, latencyMs: 40 },
+    '127.0.0.4': { bytesPerSec: 3 * MB, latencyMs: 60 }
+  }
+  const cdn = await startMockCdn({ links: { ...links }, chunkCount: 12, extraChunks: [3 * MB] })
+  const sender = await startSender(1024 * MB)
+  const ids = [...cdn.chunks.keys()]
+  const handles = (): number =>
+    process.getActiveResourcesInfo().filter((kind) => /TCP|Timeout/.test(kind)).length
+  const before = handles()
+
+  let networks = all
+  let faults = true
+  const { boost, port, tlsPort } = await startBoost(
+    { port: cdn.port, tlsPort: sender.port },
+    () => networks,
+    {
+      tlsPort: 0,
+      bufferLimitBytes: 2 * MB,
+      stallTimeoutMs: 500,
+      responseTimeoutMs: 800,
+      // A speed limit on one of them, as it's met: now and then.
+      take: (id) => (faults && id === 'phone' && random() < 0.3 ? 40 * random() : 0)
+    }
+  )
+  const answers = { whole: 0, refused: 0, cut: 0, wrong: 0 }
+  const ask = async (signal?: AbortSignal): Promise<void> => {
+    const id = pick(ids)
+    const answer = await steamGet(port, `/depot/731/chunk/${id}`, { signal }).catch(() => null)
+    const isPage = /html/.test(answer?.headers['content-type'] ?? '')
+    if (!answer) answers.cut++
+    else if (answer.status !== 200 || isPage) answers.refused++
+    else if (answer.body.equals(cdn.chunks.get(id)!)) answers.whole++
+    else answers.wrong++
+  }
+  try {
+    const steam = Array.from({ length: 16 }, async () => {
+      // Now and then Steam gives up halfway.
+      while (faults)
+        await ask(random() < 0.1 ? AbortSignal.timeout(Math.round(600 * random())) : undefined)
+    })
+    const https = (async () => {
+      while (faults) {
+        const { socket } = await openTls(tlsPort!)
+        await sleep(400 * random())
+        socket.destroy()
+      }
+    })()
+    const good = Array.from({ length: 6 }, () => 'ok' as const)
+    const modes = [...good, 'reset', 'stall', 'error', 'forbidden', 'portal'] as const
+    for (let i = 0; i < 24; i++) {
+      await sleep(50 + 300 * random())
+      const [ip, link] = pick(Object.entries(links))
+      if (i % 4 === 1) networks = all.filter(() => random() < 0.7)
+      else if (i % 8 === 3) boost.wake()
+      else cdn.links.set(ip, { ...link, mode: pick(modes) })
+      if (i % 2 === 1) boost.refreshNetworks()
+    }
+    faults = false
+    networks = all
+    for (const [ip, link] of Object.entries(links)) cdn.links.set(ip, link)
+    boost.refreshNetworks()
+    await Promise.all([...steam, https])
+    t.diagnostic(JSON.stringify(answers))
+    assert.equal(answers.wrong, 0)
+    assert.ok(answers.whole > 10, `${answers.whole} whole answers`)
+
+    await sleep(300)
+    const { networks: after, requests } = boost.stats()
+    assert.deepEqual([requests.active, requests.waiting], [0, 0])
+    assert.deepEqual(
+      after.map((network) => [network.inflight, network.tunnels]),
+      all.map(() => [0, 0])
+    )
+    const { whole } = answers
+    await Promise.all(Array.from({ length: 24 }, () => ask()))
+    assert.equal(answers.whole - whole, 24, 'and what is asked for next arrives')
+  } finally {
+    await boost.stop()
+    await cdn.close()
+    await sender.close()
+  }
+  await sleep(300)
+  assert.ok(handles() <= before, `${handles()} sockets and timers, ${before} before`)
+})
