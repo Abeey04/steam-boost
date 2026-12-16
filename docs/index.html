@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; frame-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'"
     />
     <title>Steam Boost: Steam downloads over every connection you have</title>
     <meta
@@ -16,6 +16,7 @@
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Steam Boost" />
     <meta property="og:url" content="https://abeey04.github.io/steam-boost/" />
     <meta property="og:title" content="Steam Boost" />
     <meta
@@ -32,6 +33,12 @@
       content="Steam Boost's window downloading over Wi-Fi and a phone at 8.4 MB/s together, beside the words: Every connection you have, on one Steam download."
     />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Steam Boost" />
+    <meta
+      name="twitter:description"
+      content="Steam downloads over your Wi-Fi, Ethernet and phone at once. Free and open source."
+    />
+    <meta name="twitter:image" content="https://abeey04.github.io/steam-boost/assets/og.png?v=2" />
     <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0b0d11" media="(prefers-color-scheme: dark)" />
     <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin />
@@ -48,7 +55,97 @@
         "url": "https://abeey04.github.io/steam-boost/",
         "downloadUrl": "https://github.com/Abeey04/steam-boost/releases/latest",
         "license": "https://opensource.org/licenses/MIT",
+        "isAccessibleForFree": true,
+        "softwareHelp": "https://abeey04.github.io/steam-boost/troubleshooting/",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Is this allowed by Steam?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Steam Boost uses Steam's built-in support for LAN caches, the feature LAN parties and tools like LANCache rely on. It doesn't change Steam, your games, your account or anti-cheat; it only changes which of your connections each piece of a download comes over. Steam Boost isn't made or endorsed by Valve."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How well tested is it?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "It's an early release. It's tested end to end against a simulated Steam, with a mock content server and a client that downloads the way Steam does through a cache, and it has worked with the real Steam client on Windows. If you try it, a reply in Speed reports saying how it went, working or not, is the most useful thing you can send."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Will it use up my mobile data?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "It uses as much as your phone can carry, and a game can be 50 GB or more. Set a daily cap on the phone's connection in the app, a little below what your plan allows: the plan counts some overhead that Steam Boost can't see."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why does it ask for administrator permission?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "To add one line to your hosts file that points Steam's cache name (lancache.steamcontent.com) at your PC. Nothing else needs it, and Undo setup takes the line out again."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is the download safe?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Steam Boost is open source, and GitHub builds each release from that source, with a signed record of the build that gh attestation verify checks a download against. Each release's notes also link every file's VirusTotal scan. Windows and macOS warn about it only because it isn't code-signed yet."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "My download didn't get faster.",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Check that both connections show a speed in the app. If Steam Boost says Steam hasn't asked it for anything, exit Steam from its menu (Steam, then Exit) and open it again: Steam only looks for a cache when it starts. Steam's own bandwidth limit (Settings, then Downloads) still applies, and a slow disk can be the limit while Steam installs. The troubleshooting page goes through the rest."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does Steam Boost collect any data?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. There's no account and no tracking. Besides Steam's own downloads, the only thing it contacts is GitHub, to see if there's a newer version. Its settings and logs stay on your PC."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I undo it?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Click Undo setup in the app's settings and restart Steam. Do that before you uninstall, so the hosts-file line goes too. Uninstalling takes it out as well. Uninstalling cleanly has the steps."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does it work with a second Wi-Fi, or a hotspot?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Any two adapters that each reach the internet another way will do: a USB Wi-Fi adapter on a phone's hotspot alongside your built-in Wi-Fi on home broadband, say. One Wi-Fi adapter can only join one network at a time."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does it work on the Steam Deck or Linux?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "There are experimental Linux builds, but Steam on Linux and the Steam Deck uses caches unreliably, and Steam Boost hasn't been shown to work on a Deck. The Steam Deck and Linux page says what's known and what isn't."
+            }
+          }
+        ]
       }
     </script>
     <script defer src="site.js"></script>
@@ -63,8 +160,9 @@
           <span>Steam Boost</span>
         </a>
         <nav class="nav" aria-label="Sections">
-          <a href="#how">How it works</a>
-          <a href="#features">Features</a>
+          <a href="how-it-works/">How it works</a>
+          <a href="troubleshooting/">Troubleshooting</a>
+          <a href="changelog/">Changelog</a>
           <a href="#questions">Questions</a>
           <a href="https://github.com/Abeey04/steam-boost">GitHub</a>
         </nav>
@@ -80,7 +178,8 @@
             <h1>Every connection you have, on one Steam download.</h1>
             <p class="lede">
               Steam Boost splits Steam's downloads across your Wi-Fi, Ethernet and phone, piece by
-              piece, so a game arrives at their combined speed.
+              piece, so a game arrives at their combined speed. It needs a second connection with
+              its own internet, such as your phone over a USB cable.
             </p>
             <div class="actions">
               <a
@@ -94,7 +193,10 @@
             </div>
             <p class="hero-version" id="hero-version" hidden></p>
             <p class="hero-meta" id="release-note">
-              Free and open source (MIT). It doesn't touch Steam, your games or your account.
+              Free and open source (MIT): you can
+              <a href="https://github.com/Abeey04/steam-boost">read the code</a> and
+              <a href="#checks">check the download</a>. It doesn't touch Steam, your games or your
+              account. It's still an early release, and it has worked with the real Steam client.
             </p>
           </div>
 
@@ -144,8 +246,8 @@
                     />
                   </svg>
                   <div class="app-share">
-                    <span class="k-wifi" style="flex: 70"></span>
-                    <span class="k-phone" style="flex: 30"></span>
+                    <span class="k-wifi share-70"></span>
+                    <span class="k-phone share-30"></span>
                   </div>
                   <div class="app-legend">
                     <span class="k-wifi"><i></i>Wi-Fi 5.9 MB/s · 70%</span>
@@ -190,7 +292,7 @@
                     </span>
                     <div class="app-row-main">
                       <b>Phone (USB tethering)</b><small>1.4 of 2 GB today</small>
-                      <span class="app-meter"><span style="width: 70%"></span></span>
+                      <span class="app-meter"><span class="meter-70"></span></span>
                     </div>
                     <span class="app-live">2.5 MB/s</span>
                   </div>
@@ -198,11 +300,23 @@
               </div>
             </div>
             <figcaption>
-              Wi-Fi at 5.9 MB/s and a phone at 2.5 MB/s, on one Steam download at 8.4 MB/s.
+              An example on made-up numbers: Wi-Fi at 5.9 MB/s and a phone at 2.5 MB/s, on one Steam
+              download at 8.4 MB/s.
             </figcaption>
           </figure>
         </div>
       </section>
+
+      <div class="hero-rule" aria-hidden="true">
+        <div class="container">
+          <svg class="rule" viewBox="0 0 640 44" preserveAspectRatio="none" aria-hidden="true">
+            <path class="r-wifi" d="M0 8 H150 C230 8 230 22 310 22 H640" />
+            <path class="r-eth" d="M0 22 H310" />
+            <path class="r-phone" d="M0 36 H150 C230 36 230 22 310 22" />
+            <path class="r-steam" d="M310 22 H640" />
+          </svg>
+        </div>
+      </div>
 
       <section class="section section-alt" id="how" aria-labelledby="how-title">
         <div class="container">
@@ -213,6 +327,7 @@
               Steam can download through a cache on your local network, a feature built for LAN
               parties. Steam Boost is that cache, on your own PC, and it keeps nothing: it fetches
               each piece over whichever of your connections will finish it first.
+              <a href="how-it-works/">The longer version</a> has the details.
             </p>
           </div>
           <ol class="route">
@@ -243,6 +358,47 @@
               </p>
             </li>
           </ol>
+        </div>
+      </section>
+
+      <section class="section demo-section" id="demo" aria-labelledby="demo-title">
+        <div class="container demo">
+          <div class="demo-text">
+            <div class="section-head">
+              <p class="eyebrow">Try it</p>
+              <h2 id="demo-title">Switch the phone off and watch what happens.</h2>
+              <p>
+                This is Steam Boost's real window, running here on made-up data: no Steam, nothing
+                downloaded, nothing sent anywhere.
+              </p>
+            </div>
+            <ol class="demo-steps">
+              <li>
+                <b>Load the window</b> with the button beside this. It's a small download of its
+                own, so it waits until you ask.
+              </li>
+              <li>
+                <b>Find Phone (USB tethering)</b> under Connections and use its switch to turn it
+                off. The speed falls to what Wi-Fi manages alone, and the chart loses the orange
+                band.
+              </li>
+              <li>
+                <b>Turn it on again</b> and the phone's share comes back. Set a daily cap or rename
+                a connection too, if you like: nothing here is saved.
+              </li>
+            </ol>
+          </div>
+          <figure class="demo-frame" id="demo-frame">
+            <div class="demo-start" id="demo-start">
+              <button class="btn btn-primary btn-large" id="demo-load" type="button">
+                Load the window
+              </button>
+              <p class="calc-note">About 90 KB, loaded from this site.</p>
+            </div>
+            <figcaption>
+              The app's window on made-up data. Scroll inside it to see all of it.
+            </figcaption>
+          </figure>
         </div>
       </section>
 
@@ -516,7 +672,7 @@
               </li>
               <li>
                 <b>A Windows 10 or 11 PC with Steam.</b> The macOS and Linux builds are
-                experimental.
+                experimental, and <a href="steam-deck/">the Steam Deck is an open question</a>.
               </li>
               <li><b>Administrator permission, once,</b> for the hosts-file line.</li>
             </ul>
@@ -595,7 +751,10 @@
               <li>
                 <div>
                   <h3>Linux <span class="tag">Experimental</span></h3>
-                  <p>Steam on Linux and the Steam Deck uses caches unreliably.</p>
+                  <p>
+                    Steam on Linux and the Steam Deck uses caches unreliably.
+                    <a href="steam-deck/">What we know</a>.
+                  </p>
                 </div>
                 <div class="links">
                   <a
@@ -628,10 +787,13 @@
               </li>
             </ul>
           </div>
-          <div class="dl-notes">
+          <div class="dl-notes" id="checks">
             <p>
               <b>On Windows,</b> SmartScreen may say it protected your PC, because the app isn't
-              code-signed yet. Choose More info, then Run anyway.
+              code-signed yet. Choose More info, then Run anyway (<a
+                href="troubleshooting/#smartscreen"
+                >what to look for</a
+              >).
             </p>
             <p>
               <b>On a Mac,</b> macOS blocks the app the first time it opens, for the same reason. Go
@@ -679,6 +841,15 @@
               </p>
             </details>
             <details>
+              <summary>How well tested is it?</summary>
+              <p>
+                It's an early release. It's tested end to end against a simulated Steam, with a mock
+                content server and a client that downloads the way Steam does through a cache, and
+                it has worked with the real Steam client on Windows. If you try it, a reply in Speed
+                reports saying how it went, working or not, is the most useful thing you can send.
+              </p>
+            </details>
+            <details>
               <summary>Will it use up my mobile data?</summary>
               <p>
                 It uses as much as your phone can carry, and a game can be 50 GB or more. Set a
@@ -710,7 +881,8 @@
                 hasn't asked it for anything, exit Steam from its menu (Steam, then Exit) and open
                 it again: Steam only looks for a cache when it starts. Steam's own bandwidth limit
                 (Settings, then Downloads) still applies, and a slow disk can be the limit while
-                Steam installs.
+                Steam installs. The
+                <a href="troubleshooting/">troubleshooting page</a> goes through the rest.
               </p>
             </details>
             <details>
@@ -725,7 +897,8 @@
               <summary>How do I undo it?</summary>
               <p>
                 Click Undo setup in the app's settings and restart Steam. Do that before you
-                uninstall, so the hosts-file line goes too.
+                uninstall, so the hosts-file line goes too. Uninstalling takes it out as well.
+                <a href="troubleshooting/#uninstall">Uninstalling cleanly</a> has the steps.
               </p>
             </details>
             <details>
@@ -734,6 +907,15 @@
                 Any two adapters that each reach the internet another way will do: a USB Wi-Fi
                 adapter on a phone's hotspot alongside your built-in Wi-Fi on home broadband, say.
                 One Wi-Fi adapter can only join one network at a time.
+              </p>
+            </details>
+            <details>
+              <summary>Does it work on the Steam Deck or Linux?</summary>
+              <p>
+                There are experimental Linux builds, but Steam on Linux and the Steam Deck uses
+                caches unreliably, and Steam Boost hasn't been shown to work on a Deck.
+                <a href="steam-deck/">The Steam Deck and Linux page</a> says what's known and what
+                isn't.
               </p>
             </details>
           </div>
@@ -753,6 +935,12 @@
             <a href="https://github.com/anmolkapil/plexo">Plexo</a> by Anmol Kapil.
           </p>
         </div>
+        <nav class="footer-pages" aria-label="Pages">
+          <a href="how-it-works/">How it works</a>
+          <a href="troubleshooting/">Troubleshooting</a>
+          <a href="changelog/">Changelog</a>
+          <a href="steam-deck/">Steam Deck and Linux</a>
+        </nav>
         <nav class="footer-links" aria-label="Project">
           <a href="https://github.com/Abeey04/steam-boost">Source on GitHub</a>
           <a href="https://github.com/Abeey04/steam-boost/releases">Releases</a>
