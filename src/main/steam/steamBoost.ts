@@ -788,16 +788,11 @@ export class SteamBoost {
       return
     }
     if (exchange.committed === run.attemptId) {
-      // Steam already has the start of this answer: there's nothing to fetch it again with.
       this.dispatcher.onFinish(run.attemptId, outcome === 'ok' ? 'ok' : 'network', now)
-      exchange.settled = true
-      this.exchanges.delete(exchange.jobId)
-      if (outcome === 'ok') this.done++
-      else {
-        this.dispatcher.cancelJob(exchange.jobId)
-        this.failed++
-        exchange.res.destroy()
-      }
+      if (outcome === 'ok') {
+        this.settle(exchange)
+        this.done++
+      } else this.breakOff(exchange)
       this.pump()
       return
     }
@@ -847,6 +842,16 @@ export class SteamBoost {
     finish(run)
     run.abort.abort(abortError())
     run.upstream?.destroy()
+    if (exchange.committed === attemptId && !exchange.settled) this.breakOff(exchange)
+  }
+
+  /** Gives up on a streamed answer: Steam has its start, and no other network's copy can go on from
+   * there. Its connection is closed, so Steam asks again rather than wait for the rest. */
+  private breakOff(exchange: Exchange): void {
+    this.settle(exchange)
+    this.dispatcher.cancelJob(exchange.jobId)
+    this.failed++
+    exchange.res.destroy()
   }
 
   /** Steam went away before its answer: everything fetching it stops. */

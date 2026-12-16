@@ -310,6 +310,39 @@ test('a network named in any language carries Steam', async () => {
   }
 })
 
+test('a streamed answer that breaks halfway fails at once, whichever way it breaks', async () => {
+  const slow: Link = { bytesPerSec: 2 * MB, latencyMs: 10 }
+  const cdn = await startMockCdn({
+    links: { '127.0.0.2': slow },
+    chunkCount: 0,
+    extraChunks: [9 * MB]
+  })
+  const [id] = cdn.chunks.keys()
+  let networks = [fibre]
+  const { boost, port } = await startBoost(cdn, () => networks, { bufferLimitBytes: MB })
+  try {
+    const breaks = [
+      () => (networks = [phone]),
+      () => ((networks = [fibre]), cdn.links.set('127.0.0.2', { ...slow, mode: 'reset' }))
+    ]
+    for (const [i, breakIt] of breaks.entries()) {
+      const started = performance.now()
+      const asked = steamGet(port, `/depot/731/chunk/${id}`, { signal: AbortSignal.timeout(6000) })
+      setTimeout(breakIt, 1000)
+      await assert.rejects(asked)
+      assert.ok(performance.now() - started < 4000, 'Steam is not left waiting')
+      assert.equal(boost.stats().requests.active, 0)
+      assert.equal(boost.stats().requests.failed, i + 1)
+      cdn.links.set('127.0.0.2', slow)
+      networks = [fibre]
+      boost.refreshNetworks()
+    }
+  } finally {
+    await boost.stop()
+    await cdn.close()
+  }
+})
+
 test('heartbeat, loops and requests that are not for Steam', async () => {
   const cdn = await startMockCdn({ links: {}, chunkCount: 1 })
   const { boost, port } = await startBoost(cdn, () => [fibre])
