@@ -35,7 +35,7 @@
     "dist:linux": "node scripts/build.mjs && electron-builder --linux --publish never"
   },
   "dependencies": {
-    "koffi": "^2.16.3"
+    "koffi": "^3.5.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",
