@@ -22,6 +22,7 @@ import {
   steamLibraries,
   type LoggedDownload
 } from './steam/games'
+import { SpeedLimits } from './speedLimits'
 import { defaultRouteInterfaces } from './steam/defaultRoutes'
 import { editHostsElevated } from './steam/elevatedHosts'
 import { otherEntries, readEntry, readHostsFile, withEntry, withoutEntry } from './steam/hostsFile'
@@ -33,8 +34,9 @@ import type { UsageBook } from './usage'
 
 // The engine (steam/steamBoost.ts), run the way the settings say: started, stopped, or moved to a
 // new address as they change, and fed the networks that are switched on, have a way to the
-// internet and are under their daily cap. And watched for whether Steam uses it: the hosts file,
-// what Steam's cache name resolves to, Steam's own log, and whether Steam is running at all.
+// internet and are under their caps, each held to its speed limit. And watched for whether Steam
+// uses it: the hosts file, what Steam's cache name resolves to, Steam's own log, and whether Steam
+// is running at all.
 
 const TICK_MS = 1000
 /** The hosts file, DNS, Steam's log and process: cheap, but no need to look every second. */
@@ -135,6 +137,7 @@ export class BoostController {
   private lastJson = ''
   /** Everything carried since the engine last started, by every network it has used. */
   private sessionBytes = 0
+  private readonly limits = new SpeedLimits()
   private applying: Promise<void> = Promise.resolve()
   /** What the window shows, as of the last change. */
   current: ControllerView
@@ -303,9 +306,21 @@ export class BoostController {
     const own = this.deps.settings().networks[iface.id]
     if (!enabledFor(iface, own)) return 'off'
     if (this.routed && !this.routed.has(iface.id)) return 'no-route'
-    const cap = own?.dailyCapBytes
-    if (cap !== undefined && this.deps.usage.usedToday(iface.id) >= cap) return 'capped'
-    return 'active'
+    return this.cappedBy(iface.id) ? 'capped' : 'active'
+  }
+
+  /** The cap a network has used up; null: none. The month's before the day's: it's what keeps the
+   * network from carrying on tomorrow. */
+  private cappedBy(id: string): NetworkView['cappedBy'] {
+    const own = this.deps.settings().networks[id]
+    const { usage } = this.deps
+    if (own?.monthlyCapBytes !== undefined) {
+      if (usage.usedThisMonth(id, own.monthStartDay) >= own.monthlyCapBytes) return 'month'
+    }
+    if (own?.dailyCapBytes !== undefined) {
+      if (usage.usedToday(id) >= own.dailyCapBytes) return 'day'
+    }
+    return null
   }
 
   /** For the engine, which asks every second. */
@@ -315,21 +330,25 @@ export class BoostController {
     )
   }
 
-  /** Every byte that arrives over a network is counted against its day. */
+  /** Every byte that arrives over a network is counted against its day and its month. Answers how
+   * long to leave it be, for its speed limit. */
   private take(networkId: string, bytes: number): number {
     this.sessionBytes += bytes
     if (this.game) this.game.carried += bytes
-    const total = this.deps.usage.add(networkId, bytes)
-    const cap = this.deps.settings().networks[networkId]?.dailyCapBytes
-    if (cap !== undefined && total >= cap && total - bytes < cap) {
-      this.deps.log(`${networkId} has used its daily cap`)
+    const before = this.cappedBy(networkId)
+    this.deps.usage.add(networkId, bytes)
+    const reached = this.cappedBy(networkId)
+    if (reached && !before) {
+      this.deps.log(`${networkId} has used its ${reached === 'day' ? 'daily' : 'monthly'} cap`)
       // Outside the data handler that counted it: what it was fetching moves to the others.
       setImmediate(() => {
         this.boost?.refreshNetworks()
         this.emit(true)
       })
     }
-    return 0
+    // Looked up each time: a limit that's changed counts from the next piece on.
+    const limit = this.deps.settings().networks[networkId]?.limitBytesPerSec
+    return this.limits.take(networkId, bytes, limit)
   }
 
   /** A second's worth of time saved: what the other connections carried, at the fastest one's
@@ -513,6 +532,7 @@ export class BoostController {
       .map((iface): NetworkView => {
         const own = settings.networks[iface.id] ?? {}
         const live = perNetwork.get(iface.id)
+        const role = this.role(iface)
         return {
           id: iface.id,
           label: own.name ?? names.get(iface.id) ?? iface.displayName,
@@ -524,14 +544,14 @@ export class BoostController {
             iface.addresses.find((entry) => entry.family === 4)?.address ??
             iface.addresses[0]?.address ??
             null,
-          role: this.role(iface),
+          role,
           enabled: enabledFor(iface, own),
           dailyCapBytes: own.dailyCapBytes ?? null,
           usedTodayBytes: this.deps.usage.usedToday(iface.id),
           monthlyCapBytes: own.monthlyCapBytes ?? null,
           monthStartDay: own.monthStartDay ?? 1,
-          usedThisMonthBytes: 0,
-          cappedBy: null,
+          usedThisMonthBytes: this.deps.usage.usedThisMonth(iface.id, own.monthStartDay),
+          cappedBy: role === 'capped' ? this.cappedBy(iface.id) : null,
           limitBytesPerSec: own.limitBytesPerSec ?? null,
           metered: null,
           speedBytesPerSec: live?.speedBytesPerSec ?? 0,
