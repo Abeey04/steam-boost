@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.0
+
+Caps by the month, speed limits, and a window that says what's in the way.
+
+- Each connection can have a monthly cap that starts again on the day your plan does, as well as a
+  daily cap and a speed limit, all set under its row with Set limits. The row shows how much of
+  each cap is used, and when a capped connection is back.
+- The window says what's in the way of a faster download, and offers to put right what it can,
+  behind Windows' administrator prompt: Windows dropping Wi-Fi when you plug in a cable or a phone
+  (Keep both connections, from the next time Windows starts), and your whole PC using your phone's
+  data, not only Steam (Keep it for Steam only).
+- It also says when a phone has no cap, when two connections go through the same router and so
+  share one line, when a VPN is in the way, and when Steam is downloading without Steam Boost.
+- A connection whose data may cost money is marked Metered: one Windows calls metered, or a phone.
+- A notification says when a game has finished downloading, with how long it took and the time
+  the boost saved, and when a connection reaches its cap. Settings can turn them off.
+- The tray icon's tooltip shows the speed, and the taskbar button shows the download's progress.
+- The chart opens on the last minute, not an empty one, and a connection that's off, capped or
+  unplugged no longer shows a share.
+- MB/s and Mbps sit side by side next to the speed, and the window remembers which you picked.
+- Each connection asks its own DNS servers where to download from, so each is sent to a server
+  near it.
+- The window works with the keyboard and screen readers, fits at 200% zoom, and keeps its switches
+  and bars visible in Windows' high contrast themes.
+- Closing the window frees the memory it used, and it opens again where it was.
+
 ## 0.2.3
 
 Fixes, some of them for people Steam Boost didn't work for at all.
