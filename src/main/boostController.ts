@@ -303,23 +303,23 @@ export class BoostController {
   /** Puts right what advice `id` is about, behind the administrator prompt, then looks again: the
    * advice goes once it's so, not before. Rejects with a sentence to show when it couldn't, a
    * prompt that was declined included, as setUp does. Advice that has gone meanwhile: nothing to
-   * do. Resolves with the change made to Windows, for AppSettings.windowsChanges. */
-  async fixAdvice(id: string): Promise<string | null> {
+   * do. `made` hears of each change to Windows (AppSettings.windowsChanges) as soon as Windows
+   * has it, so that it can be undone even if the advice still holds after it. */
+  async fixAdvice(id: string, made?: (change: string) => Promise<void>): Promise<void> {
     const advice = this.current.advice.find((one) => one.id === id)
-    if (!advice) return null
+    if (!advice) return
     if (!advice.fixable) throw new Error("That can't be changed from Steam Boost.")
     this.deps.log(`advice: changing what ${id} is about`)
-    let change: string | null = null
     try {
       if (advice.kind === 'windows-drops-wifi') {
         await this.keepBoth(true)
-        change = 'keep-both'
+        await made?.('keep-both')
       } else if (advice.kind === 'metered-is-default') {
         const { networkId } = advice
         const index = this.deps.networks()?.find((iface) => iface.id === networkId)?.index
         if (index === undefined) throw new Error('That connection has gone.')
         await this.putBehind(index, true)
-        change = `behind:${networkId}`
+        await made?.(`behind:${networkId}`)
       }
     } catch (error) {
       this.deps.log(`advice: ${id} wasn't changed: ${String(error)}`)
@@ -333,7 +333,6 @@ export class BoostController {
       throw new Error('That was changed, but Windows still does it.')
     }
     this.deps.log(`advice: ${id} changed`)
-    return change
   }
 
   /** Takes back change `id`, as fixAdvice made it (AppSettings.windowsChanges), behind the

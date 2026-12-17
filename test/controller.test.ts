@@ -549,16 +549,25 @@ test('what advice is about is changed behind the administrator prompt, and looke
       controller.current.advice.filter((advice) => advice.fixable).map((advice) => advice.id)
     assert.deepEqual(fixable(), ['metered-is-default:phone', 'windows-drops-wifi'])
 
+    // Each change made is heard of, to be undone: one after which Windows still does it too.
+    const made: string[] = []
+    const keep = async (change: string): Promise<void> => {
+      made.push(change)
+    }
+
     // Declined: said in a sentence, as for the hosts file, and the advice stays.
-    await assert.rejects(controller.fixAdvice('windows-drops-wifi'), { message: declined })
+    await assert.rejects(controller.fixAdvice('windows-drops-wifi', keep), { message: declined })
+    assert.deepEqual(made, [])
     prompt = 'nothing changes'
-    await assert.rejects(controller.fixAdvice('windows-drops-wifi'), /still does it/)
+    await assert.rejects(controller.fixAdvice('windows-drops-wifi', keep), /still does it/)
     assert.deepEqual(fixable(), ['metered-is-default:phone', 'windows-drops-wifi'])
+    assert.deepEqual(made, ['keep-both'])
 
     prompt = 'yes'
-    await controller.fixAdvice('windows-drops-wifi')
-    await controller.fixAdvice('metered-is-default:phone')
+    await controller.fixAdvice('windows-drops-wifi', keep)
+    await controller.fixAdvice('metered-is-default:phone', keep)
     assert.deepEqual(fixable(), [])
+    assert.deepEqual(made, ['keep-both', 'keep-both', 'behind:phone'])
     assert.deepEqual(asked, ['keep both', 'keep both', 'keep both', 'put 17 behind'])
 
     // Gone already, or never fixable here: nothing is run.

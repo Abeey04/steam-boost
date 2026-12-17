@@ -242,11 +242,10 @@ function registerIpc(store: SettingsStore, boost: BoostController): void {
   })
   ipcMain.handle(IPC.fixAdvice, async (_event, id: unknown) => {
     if (typeof id !== 'string' || !id) return
-    const change = await boost.fixAdvice(id)
-    if (change) {
+    // Kept as soon as Windows has it, so that Settings can undo it even if the advice stays.
+    await boost.fixAdvice(id, async (change) => {
       await store.set(withWindowsChange(store.current, change, true))
-      boost.showAgain()
-    }
+    })
   })
   ipcMain.handle(IPC.undoChange, async (_event, id: unknown) => {
     if (typeof id !== 'string' || !store.current.windowsChanges.includes(id)) return
