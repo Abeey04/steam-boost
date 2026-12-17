@@ -6,10 +6,14 @@ export type SpeedUnit = 'MB/s' | 'Mbps'
 export const SPEED_UNITS: readonly SpeedUnit[] = ['MB/s', 'Mbps']
 
 const MiB = 1024 * 1024
+const GiB = 1024 ** 3
+
+/** Bytes a second in one of `unit`. */
+const PER_SECOND: Record<SpeedUnit, number> = { 'MB/s': MiB, Mbps: 1e6 / 8 }
 
 /** A speed as a number and its unit: MB/s (as Steam shows it) or Mbps (as a plan is sold). */
 export function formatSpeed(bytesPerSec: number, unit: SpeedUnit): { value: string; unit: string } {
-  const amount = unit === 'MB/s' ? bytesPerSec / MiB : (bytesPerSec * 8) / 1e6
+  const amount = bytesPerSec / PER_SECOND[unit]
   const value =
     amount === 0
       ? '0'
@@ -33,6 +37,70 @@ export function formatBytes(bytes: number): string {
   if (bytes >= MiB) return `${(bytes / MiB).toFixed(0)} MB`
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`
   return `${bytes} B`
+}
+
+/** A round size, as it was typed: "50 GB", not "50.0 GB". */
+export function formatSize(bytes: number): string {
+  return formatBytes(bytes).replace(/\.0+(?= )/, '')
+}
+
+/** A number as people type it: "2", "0.5", "0,5", "1,000". Null when it isn't one. */
+function parseAmount(text: string): number | null {
+  const compact = text.replace(/\s/g, '')
+  const plain = /^\d{1,3}(?:,\d{3})+(?:\.\d*)?$/.test(compact)
+    ? compact.replace(/,/g, '')
+    : compact.replace(',', '.')
+  return /^(?:\d+\.?\d*|\.\d+)$/.test(plain) ? Number(plain) : null
+}
+
+/** A size as typed, in bytes: "2" is 2 GB, and "500 MB" is what it says. Null when it isn't one. */
+export function parseSize(text: string): number | null {
+  const [, number = '', letter = 'g'] = /^(.*?)\s*(?:([mgt])b?)?$/i.exec(text.trim()) ?? []
+  const amount = parseAmount(number)
+  const size = { m: MiB, g: GiB, t: 1024 * GiB }[letter.toLowerCase()] ?? GiB
+  return amount === null ? null : Math.round(amount * size)
+}
+
+/** A size in GB for a field, without zeros nobody typed; empty for none. */
+export function sizeAmount(bytes: number | null): string {
+  return bytes === null ? '' : String(Number((bytes / GiB).toFixed(bytes < GiB ? 3 : 2)))
+}
+
+/** A speed as typed, in bytes a second: in `unit`, unless it says its own ("40 Mbps"). */
+export function parseSpeed(text: string, unit: SpeedUnit): number | null {
+  const [, number = '', own] = /^(.*?)\s*(mb\/s|mbps|mbit\/s)?$/i.exec(text.trim()) ?? []
+  const amount = parseAmount(number)
+  const said = own === undefined ? unit : own.toLowerCase() === 'mb/s' ? 'MB/s' : 'Mbps'
+  return amount === null ? null : Math.round(amount * PER_SECOND[said])
+}
+
+/** A speed for a field, in `unit`, without zeros nobody typed; empty for none. */
+export function speedAmount(bytesPerSec: number | null, unit: SpeedUnit): string {
+  return bytesPerSec === null
+    ? ''
+    : String(Number((bytesPerSec / PER_SECOND[unit]).toFixed(unit === 'MB/s' ? 2 : 1)))
+}
+
+/** When a month that starts on day `day` next does. A month without that day starts on its last. */
+export function nextMonthStart(day: number, now = new Date()): Date {
+  const startIn = (month: number): Date => {
+    // The day before the next month's first.
+    const days = new Date(now.getFullYear(), month + 1, 0).getDate()
+    return new Date(now.getFullYear(), month, Math.min(day, days))
+  }
+  const thisMonth = startIn(now.getMonth())
+  return thisMonth > now ? thisMonth : startIn(now.getMonth() + 1)
+}
+
+/** "1 January". */
+export function dayMonth(date: Date): string {
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })
+}
+
+/** "1st", "2nd", "3rd", "11th". */
+export function ordinal(day: number): string {
+  const ending = day % 100 > 10 && day % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][day % 10]
+  return `${day}${ending ?? 'th'}`
 }
 
 /** A span of time as people say it: "under a minute", "12 min", "1 h 5 min". */

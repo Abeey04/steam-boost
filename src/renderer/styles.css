@@ -9,6 +9,8 @@
 :root {
   /* A switch that's off, against the window, a card and its white knob. */
   --switch-off: #858e9b;
+  /* Round a field: 3:1 against what it's on, where the theme's lines only part things. */
+  --field-line: #858e9b;
   /* For a second connection of a kind, and for kinds the theme has no colour for. Marks only,
      like the theme's --wifi, --phone and --ethernet. */
   --teal: #0f8f86;
@@ -19,6 +21,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --switch-off: #5d6775;
+    --field-line: #6b7685;
     --teal: #2fd3b5;
     --pink: #ff7eb6;
     --gold: #f5d04c;
@@ -933,6 +936,26 @@ main {
   color: var(--c);
 }
 
+/* The name is cut short only when it doesn't fit by itself: until then the mark goes under it. */
+.net-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+/* Whether its data may cost money: a fact about it, so it doesn't look like a warning. */
+.net-mark {
+  flex: none;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+}
+
 .net-name {
   overflow: hidden;
   font-weight: 650;
@@ -953,6 +976,13 @@ main {
   color: var(--text-2);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.net-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  white-space: nowrap;
 }
 
 .net-side {
@@ -1041,9 +1071,24 @@ main {
   padding-top: 12px;
 }
 
+/* What it has used of a cap, over a bar of it. */
+.cap {
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.net-capped {
+  margin-top: 6px;
+  color: var(--warn);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 .meter {
   height: 4px;
-  margin-top: 7px;
+  margin: 4px 0 8px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--surface-2);
@@ -1064,60 +1109,112 @@ main {
   background: var(--danger);
 }
 
-/* Under its row, the row's full width: the label, then the field and its buttons on one line. */
-.cap-editor {
+/* A form under its row, the row's full width. Each field: its label, then the number with its unit,
+   and a line under that. */
+.editor {
+  display: grid;
+  gap: 12px;
+  grid-column: 1 / -1;
+  margin-top: 10px;
+  padding: 14px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  font-size: 13px;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 4px 10px;
+}
+
+/* In line with the first row of the field beside it, which can take two. */
+.field-label {
+  font-weight: 650;
+  line-height: 34px;
+}
+
+.field-entry {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  grid-column: 1 / -1;
-  margin-top: 10px;
-  padding: 12px;
-  border-radius: var(--radius-s);
-  background: var(--surface-2);
+  gap: 6px 8px;
 }
 
-.cap-label {
-  flex-basis: 100%;
-  font-size: 12.5px;
-  font-weight: 650;
-}
-
-.cap-input,
-.cap-unit,
-.name-input {
+.field-input {
   height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
+  padding: 0 8px;
+  border: 1px solid var(--field-line);
   border-radius: var(--radius-s);
   background: var(--surface);
   font-variant-numeric: tabular-nums;
 }
 
-.cap-input:hover,
-.cap-unit:hover,
-.name-input:hover {
-  border-color: var(--text-3);
+.field-input:hover {
+  border-color: var(--text-2);
 }
 
-.cap-input {
-  width: 72px;
+.field-input[aria-invalid='true'] {
+  border-color: var(--danger);
 }
 
-.cap-unit {
-  padding: 0 6px;
+.field-input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
 }
 
-.name-input {
-  flex: 1 1 140px;
+.field-input.amount {
+  width: 78px;
+}
+
+.field-input.name {
+  flex: 1;
   min-width: 0;
 }
 
-.cap-help {
-  flex-basis: 100%;
-  margin-top: 2px;
+.field-from {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 4px;
+}
+
+.field-line {
+  grid-column: 2;
+  margin: 0;
   color: var(--text-2);
   font-size: 12px;
+}
+
+.field-line.problem {
+  color: var(--danger);
+}
+
+.editor-note {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* Zoomed in, or in a window made narrow: the label goes over its field. */
+@media (max-width: 340px) {
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field-label {
+    line-height: inherit;
+  }
+
+  .field-line {
+    grid-column: 1;
+  }
 }
 
 /* Settings */

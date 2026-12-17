@@ -521,8 +521,12 @@
         }
         emit()
       }),
+    // ?save=fail: it can't be kept.
     setNetwork: (id, patch) =>
       later(() => {
+        if (params.get('save') === 'fail') {
+          throw new Error("Couldn't save that: the disk is full.")
+        }
         const n = state.networks.find((x) => x.id === id)
         if (!n) return
         const { name, monthStartDay, ...rest } = patch

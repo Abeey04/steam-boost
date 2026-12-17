@@ -180,7 +180,10 @@ export function App(): React.JSX.Element {
             onUnit={setUnit}
           />
         )}
-        <AdviceList state={state} onSetCap={(id) => setEditing({ id, editor: 'cap' })} />
+        <AdviceList
+          state={state}
+          onSetCap={(id) => setEditing({ id, editor: 'limits', at: 'month' })}
+        />
         <SetupCard state={state} />
         <NetworkList
           networks={state.networks}

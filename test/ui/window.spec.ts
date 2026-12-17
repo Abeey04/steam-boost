@@ -19,7 +19,8 @@ const SCENARIOS = [
   'update',
   'advice',
   'drops-wifi',
-  'not-using'
+  'not-using',
+  'capped'
 ]
 
 /** Opens the window in `scenario`, a minute of made-up downloading in, and checks it neither
@@ -55,18 +56,86 @@ for (const scheme of ['light', 'dark'] as const) {
   }
 }
 
-test('the other adapters open from their fold, and a daily cap is set in its row', async ({
+/** The made-up app takes a moment over what it's asked: lets that pass. */
+const settle = (page: Page, ms = 2000): Promise<void> => page.clock.runFor(ms)
+
+const DAILY = 'Daily cap, in gigabytes'
+const MONTHLY = 'Monthly cap, in gigabytes'
+const LIMIT = 'Speed limit, in megabytes a second'
+
+test('the other adapters open from their fold, and limits are set under their row', async ({
   page
 }) => {
-  const errors = await open(page, 'boosting', 'light')
+  const errors = await open(page, 'boosting')
   await page.getByText('Other adapters').click()
-  await page.getByRole('button', { name: 'Set daily cap' }).nth(1).click()
+  await page.getByRole('button', { name: 'Change limits for Phone' }).click()
+  await expect(page.getByLabel(DAILY)).toBeFocused()
+  await expect(page.getByLabel(MONTHLY)).toHaveValue('50')
   await expect(page).toHaveScreenshot('connections-open-light.png', { fullPage: true })
+
+  await page.getByLabel(DAILY).fill('2')
+  await page.getByLabel('Day the month starts').selectOption('15th')
+  await expect(page.getByText('Starts again on 15 November.')).toBeVisible()
+  await page.getByLabel(LIMIT).fill('1,5')
+  await page.keyboard.press('Enter')
+  await settle(page)
+  const row = page.getByRole('listitem').filter({ hasText: 'Phone (USB tethering)' }).last()
+  await expect(row).toContainText('of 2 GB today')
+  await expect(row).toContainText('of 50 GB this month')
+  await expect(row).toContainText('limited to 1.5 MB/s')
+  await expect(page.getByRole('button', { name: 'Change limits for Phone' })).toBeFocused()
   expect(errors).toEqual([])
 })
 
-/** The made-up app takes a moment over what it's asked: lets that pass. */
-const settle = (page: Page, ms = 2000): Promise<void> => page.clock.runFor(ms)
+test("what's wrong with a limit is said beside it, and nothing is saved until it's right", async ({
+  page
+}) => {
+  await open(page, 'boosting')
+  await page.getByRole('button', { name: 'Set limits for Wi-Fi' }).click()
+  await page.getByLabel(DAILY).fill('two')
+  await page.getByLabel(MONTHLY).fill('0')
+  await page.getByLabel(LIMIT).fill('0.1')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByLabel(DAILY)).toBeFocused()
+  await expect(page.getByLabel(DAILY)).toHaveAccessibleDescription(/Type a number, like 2 or 0.5/)
+  await expect(page.getByLabel(MONTHLY)).toHaveAccessibleDescription(/has to be more than 0/)
+  await expect(page.getByLabel(LIMIT)).toHaveAccessibleDescription(/Type 0.25 MB\/s or more/)
+  await page.getByLabel(DAILY).fill('')
+  await page.getByLabel(MONTHLY).fill('1 TB')
+  await page.getByLabel(LIMIT).fill('')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await settle(page)
+  await expect(page.getByLabel(DAILY)).toHaveCount(0)
+  await expect(page.getByText('of 1 TB this month')).toBeVisible()
+})
+
+test("a limit that can't be saved stays open and says why; Escape closes it", async ({ page }) => {
+  await open(page, 'boosting&save=fail')
+  await page.getByRole('button', { name: 'Set limits for Wi-Fi' }).click()
+  await page.getByLabel(MONTHLY).fill('300')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await settle(page)
+  await expect(page.locator('.editor').getByRole('alert')).toContainText("Couldn't save that")
+  await expect(page.getByLabel(MONTHLY)).toHaveValue('300')
+  await page.keyboard.press('Escape')
+  await expect(page.getByLabel(MONTHLY)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Set limits for Wi-Fi' })).toBeFocused()
+})
+
+test('a connection takes a name of its own, and gives it back', async ({ page }) => {
+  await open(page, 'boosting')
+  await page.getByRole('button', { name: 'Rename Wi-Fi' }).click()
+  await page.getByLabel('Name', { exact: true }).fill(' ')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Type a name for it.')).toBeVisible()
+  await page.getByLabel('Name', { exact: true }).fill('Home fibre')
+  await page.keyboard.press('Enter')
+  await settle(page)
+  await page.getByRole('button', { name: 'Rename Home fibre' }).click()
+  await page.getByRole('button', { name: 'Reset name' }).click()
+  await settle(page)
+  await expect(page.getByRole('button', { name: 'Rename Wi-Fi' })).toBeVisible()
+})
 
 test('one piece of advice is open at a time, and one put away stays away', async ({ page }) => {
   await open(page, 'advice')
@@ -82,11 +151,18 @@ test('one piece of advice is open at a time, and one put away stays away', async
   await expect(first).toHaveAttribute('aria-expanded', 'true')
 })
 
-test('a phone without a cap: the advice opens its editor', async ({ page }) => {
+test('a phone without a cap: the advice opens its limits, and goes once it has one', async ({
+  page
+}) => {
   await open(page, 'advice')
   await page.getByRole('button', { name: 'has no data cap' }).click()
   await page.getByRole('button', { name: 'Set a monthly cap' }).click()
-  await expect(page.getByLabel('Daily cap')).toBeFocused()
+  await expect(page.getByLabel(MONTHLY)).toBeFocused()
+  await page.keyboard.type('50')
+  await page.keyboard.press('Enter')
+  await settle(page)
+  await expect(page.getByText('of 50 GB this month')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'has no data cap' })).toHaveCount(0)
 })
 
 test('a fix says it waits for Windows, then what to do next', async ({ page }) => {

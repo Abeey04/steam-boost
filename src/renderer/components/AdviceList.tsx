@@ -223,7 +223,7 @@ export function AdviceList({
   onSetCap
 }: {
   state: AppState
-  /** Opens a connection's editor, at its cap. */
+  /** Opens a connection's limits, at its monthly cap. */
   onSetCap: (networkId: string) => void
 }): React.JSX.Element | null {
   const { advice, networks } = state
