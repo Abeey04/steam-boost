@@ -18,6 +18,7 @@ const TONE: Record<Phase, 'off' | 'wait' | 'good' | 'bad'> = {
   setup: 'wait',
   elsewhere: 'bad',
   restart: 'wait',
+  bypassed: 'wait',
   ready: 'good',
   boosting: 'good'
 }

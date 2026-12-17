@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, useAction } from '../api'
-import { phaseOf } from '../format'
+import { phaseOf, RESTART_PROBLEM } from '../format'
 import { AlertIcon, KindIcon, SpinnerIcon } from '../icons'
 import type { AppState, RestartResult } from '../types'
 
@@ -8,11 +8,10 @@ import type { AppState, RestartResult } from '../types'
 // yet, one card that says what will change and the one thing to do next. Setting up and
 // restarting Steam always go together, so they're one button.
 
-const RESTART_SAID: Record<RestartResult, string> = {
+const RESTART_SAID: Partial<Record<RestartResult, string>> = {
   restarted: 'Steam is starting again. Once it is back, start a download.',
   started: 'Steam is starting. Once it is up, start a download.',
-  timeout: "Steam didn't close. Exit it from its menu (Steam > Exit), then open it again.",
-  failed: "Couldn't reach Steam. Is it installed? Open it yourself, then start a download."
+  ...RESTART_PROBLEM
 }
 
 /** What the OS asks before the hosts file changes, as the card says it. */
@@ -157,7 +156,7 @@ export function SetupGuide({
     if (restarted === 'restarted' || restarted === 'started') {
       view = {
         title: 'Waiting for Steam',
-        text: RESTART_SAID[restarted],
+        text: RESTART_SAID[restarted] ?? '',
         body: tryLan,
         action: (
           <button
@@ -174,7 +173,7 @@ export function SetupGuide({
       view = {
         title: steamOff ? 'Start Steam to begin' : 'Restart Steam to begin',
         text: restarted
-          ? RESTART_SAID[restarted]
+          ? (RESTART_SAID[restarted] ?? '')
           : steamOff
             ? 'Steam Boost is set up. Steam finds it when it starts.'
             : 'Steam Boost is set up. Steam looks for it only when it starts.',

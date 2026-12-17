@@ -9,8 +9,9 @@ import {
   useSpeedHistory,
   useStoredState
 } from './api'
+import { AdviceList } from './components/AdviceList'
 import { Hero } from './components/Hero'
-import { NetworkList } from './components/NetworkList'
+import { NetworkList, type Editing } from './components/NetworkList'
 import { SettingsPanel } from './components/SettingsPanel'
 import { SetupCard } from './components/SetupCard'
 import { SetupGuide } from './components/SetupGuide'
@@ -106,6 +107,7 @@ export function App(): React.JSX.Element {
   const samples = useSpeedHistory(state)
   const { colorOf, rankOf } = useNetworkColors(state?.networks ?? [])
   const [unit, setUnit] = useStoredState<SpeedUnit>('speed-unit', 'MB/s', SPEED_UNITS)
+  const [editing, setEditing] = useState<Editing | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [toggling, setToggling] = useState(false)
   const showError = useCallback((message: string) => setError(message), [])
@@ -169,23 +171,24 @@ export function App(): React.JSX.Element {
         {settingUp(state) ? (
           <SetupGuide state={state} colorOf={colorOf} onError={showError} />
         ) : (
-          <>
-            <Hero
-              state={state}
-              samples={samples}
-              colorOf={colorOf}
-              rankOf={rankOf}
-              unit={unit}
-              onUnit={setUnit}
-            />
-            <SetupCard state={state} />
-          </>
+          <Hero
+            state={state}
+            samples={samples}
+            colorOf={colorOf}
+            rankOf={rankOf}
+            unit={unit}
+            onUnit={setUnit}
+          />
         )}
+        <AdviceList state={state} onSetCap={(id) => setEditing({ id, editor: 'cap' })} />
+        <SetupCard state={state} />
         <NetworkList
           networks={state.networks}
           running={state.settings.enabled && state.boost.state === 'on'}
           colorOf={colorOf}
           unit={unit}
+          editing={editing}
+          onEdit={setEditing}
           onError={showError}
         />
         <SettingsPanel state={state} onError={showError} />

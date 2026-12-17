@@ -1,4 +1,4 @@
-import type { AppState } from './types'
+import type { AppState, RestartResult } from './types'
 
 // Numbers and states in words.
 
@@ -44,6 +44,19 @@ export function formatDuration(seconds: number): string {
   return minutes % 60 === 0 ? `${hours} h` : `${hours} h ${minutes % 60} min`
 }
 
+/** Names in a sentence: "Wi-Fi", "Wi-Fi and Ethernet", "Wi-Fi, Ethernet and Phone". */
+export function joinNames(names: readonly string[]): string {
+  return names.length < 2
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+/** What to do when Steam couldn't be restarted; nothing when it could. */
+export const RESTART_PROBLEM: Partial<Record<RestartResult, string>> = {
+  timeout: "Steam didn't close. Exit it from its menu (Steam > Exit), then open it again.",
+  failed: "Couldn't reach Steam. Is it installed? Open it yourself, then start a download."
+}
+
 export function secondsAgo(time: number, now = Date.now()): string {
   const seconds = Math.max(0, Math.round((now - time) / 1000))
   if (seconds < 60) return `${seconds} s ago`
@@ -52,7 +65,15 @@ export function secondsAgo(time: number, now = Date.now()): string {
 }
 
 export type Phase =
-  'off' | 'starting' | 'error' | 'setup' | 'elsewhere' | 'restart' | 'ready' | 'boosting'
+  | 'off'
+  | 'starting'
+  | 'error'
+  | 'setup'
+  | 'elsewhere'
+  | 'restart'
+  | 'bypassed'
+  | 'ready'
+  | 'boosting'
 
 /** Where things stand, as the top of the window says it. */
 export function phaseOf(
@@ -107,6 +128,13 @@ export function phaseOf(
       phase: 'boosting',
       title: moving > 1 ? 'Boosting' : 'Downloading',
       detail: `Steam is downloading over ${over}.`
+    }
+  }
+  if (state.advice.some(({ kind }) => kind === 'steam-not-using')) {
+    return {
+      phase: 'bypassed',
+      title: 'Not in use',
+      detail: 'Steam is downloading, but not through Steam Boost.'
     }
   }
   return { phase: 'ready', title: 'Ready', detail: `Downloads in Steam go over ${over}.` }

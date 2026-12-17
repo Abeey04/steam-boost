@@ -11,6 +11,12 @@ const MB = 1024 ** 2
 /** What a row has open under it. */
 type Editor = 'cap' | 'name'
 
+/** The connection being edited, and what of it. The window keeps it, since advice opens one too. */
+export interface Editing {
+  id: string
+  editor: Editor
+}
+
 /** What a network is doing, in a word or two. */
 function activity(
   network: NetworkView,
@@ -251,6 +257,8 @@ export function NetworkList({
   running,
   colorOf,
   unit,
+  editing,
+  onEdit,
   onError
 }: {
   networks: NetworkView[]
@@ -258,10 +266,11 @@ export function NetworkList({
   running: boolean
   colorOf: (id: string) => string
   unit: SpeedUnit
+  editing: Editing | null
+  onEdit: (editing: Editing | null) => void
   onError: (message: string) => void
 }): React.JSX.Element {
   const { busy, run } = useAction(onError)
-  const [editing, setEditing] = useState<{ id: string; editor: Editor } | null>(null)
   const active = networks.filter((network) => network.role === 'active').length
   // Virtual machines', containers' and VPNs' adapters go in a fold of their own, off unless
   // switched on: most people never need them, and a VPN would only slow Steam down.
@@ -281,7 +290,7 @@ export function NetworkList({
           running={running}
           editing={editing?.id === network.id ? editing.editor : null}
           busy={busy === network.id}
-          onEdit={(editor) => setEditing(editor ? { id: network.id, editor } : null)}
+          onEdit={(editor) => onEdit(editor ? { id: network.id, editor } : null)}
           onChange={(patch) => void run(network.id, () => api().setNetwork(network.id, patch))}
         />
       ))}

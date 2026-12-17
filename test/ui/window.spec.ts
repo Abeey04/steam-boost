@@ -16,12 +16,19 @@ const SCENARIOS = [
   'starting',
   'off',
   'single',
-  'update'
+  'update',
+  'advice',
+  'drops-wifi',
+  'not-using'
 ]
 
 /** Opens the window in `scenario`, a minute of made-up downloading in, and checks it neither
  * errs nor gets wider than its window. */
-async function open(page: Page, scenario: string, scheme: 'light' | 'dark'): Promise<string[]> {
+async function open(
+  page: Page,
+  scenario: string,
+  scheme: 'light' | 'dark' = 'light'
+): Promise<string[]> {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => {
@@ -53,8 +60,58 @@ test('the other adapters open from their fold, and a daily cap is set in its row
 }) => {
   const errors = await open(page, 'boosting', 'light')
   await page.getByText('Other adapters').click()
-  await page.getByRole('button', { name: 'Change cap' }).click()
-  await expect(page.getByLabel('Daily cap')).toHaveValue('2')
+  await page.getByRole('button', { name: 'Set daily cap' }).nth(1).click()
   await expect(page).toHaveScreenshot('connections-open-light.png', { fullPage: true })
   expect(errors).toEqual([])
+})
+
+/** The made-up app takes a moment over what it's asked: lets that pass. */
+const settle = (page: Page, ms = 2000): Promise<void> => page.clock.runFor(ms)
+
+test('one piece of advice is open at a time, and one put away stays away', async ({ page }) => {
+  await open(page, 'advice')
+  const first = page.getByRole('button', { name: 'Everything on this PC is using' })
+  const shared = page.getByRole('button', { name: 'Ethernet and Wi-Fi share one internet line' })
+  await expect(first).toHaveAttribute('aria-expanded', 'true')
+  await shared.click()
+  await expect(first).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByText('They go through the same router')).toBeVisible()
+  await page.getByRole('button', { name: "Don't show this again" }).click()
+  await settle(page)
+  await expect(shared).toHaveCount(0)
+  await expect(first).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('a phone without a cap: the advice opens its editor', async ({ page }) => {
+  await open(page, 'advice')
+  await page.getByRole('button', { name: 'has no data cap' }).click()
+  await page.getByRole('button', { name: 'Set a monthly cap' }).click()
+  await expect(page.getByLabel('Daily cap')).toBeFocused()
+})
+
+test('a fix says it waits for Windows, then what to do next', async ({ page }) => {
+  await open(page, 'drops-wifi')
+  await page.getByRole('button', { name: 'Keep both connections' }).click()
+  await expect(page.getByRole('button', { name: 'Waiting for Windows' })).toBeVisible()
+  await settle(page)
+  await expect(page.getByText('Windows will keep both connections')).toBeVisible()
+  await expect(page.getByText('Restart Windows for that to count.')).toBeVisible()
+})
+
+test('a fix that fails says why where it was asked for, and can be tried again', async ({
+  page
+}) => {
+  await open(page, 'drops-wifi&fix=fail')
+  await page.getByRole('button', { name: 'Keep both connections' }).click()
+  await settle(page)
+  await expect(page.locator('.advice').getByRole('alert')).toContainText("wasn't changed")
+  await expect(page.getByRole('button', { name: 'Keep both connections' })).toBeEnabled()
+})
+
+test("a fix that's called off leaves the advice as it was", async ({ page }) => {
+  await open(page, 'drops-wifi&fix=cancel')
+  await page.getByRole('button', { name: 'Keep both connections' }).click()
+  await settle(page, 6000)
+  await expect(page.getByRole('button', { name: 'Keep both connections' })).toBeVisible()
+  await expect(page.getByText('Windows will keep both connections')).toHaveCount(0)
 })

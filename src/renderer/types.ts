@@ -1,6 +1,7 @@
 // The shared types the window uses, in one place.
 
 export type {
+  Advice,
   AppState,
   GameDownload,
   NetworkPatch,
