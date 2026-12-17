@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { PROJECT } from '../shared/project'
 import {
   api,
   errorMessage,
+  AnnounceContext,
   useAction,
-  useAnnounced,
+  useAnnounceChanges,
+  useAnnouncer,
+  useFocusFallback,
   useAppState,
   useSeenNetworks,
   useSpeedHistory,
@@ -46,6 +49,13 @@ function UpdateBanner({
 }): React.JSX.Element {
   const { busy, run } = useAction(onError)
   const install = (): void => void run('install', () => api().installUpdate())
+  useAnnounceChanges(
+    update.install === 'ready'
+      ? `${PROJECT.name} ${update.version} is ready to install.`
+      : update.install === 'downloading'
+        ? null
+        : `${PROJECT.name} ${update.version} is out.`
+  )
   if (update.install === 'downloading') {
     const percent = Math.round((update.progress ?? 0) * 100)
     return (
@@ -67,11 +77,11 @@ function UpdateBanner({
           : `${PROJECT.name} ${update.version} is out.`}
       </span>
       {update.install === 'ready' ? (
-        <button type="button" className="link" disabled={busy !== null} onClick={install}>
+        <button type="button" className="link" aria-disabled={busy !== null} onClick={install}>
           Restart to update
         </button>
       ) : update.install === 'available' ? (
-        <button type="button" className="link" disabled={busy !== null} onClick={install}>
+        <button type="button" className="link" aria-disabled={busy !== null} onClick={install}>
           Update
         </button>
       ) : (
@@ -103,18 +113,6 @@ function ExternalLink({
   )
 }
 
-/** Where things stand, said once each time that changes. The speed, chart and shares change every
- * second, and nobody wants those read out every second. */
-function Announcer({ state }: { state: AppState }): React.JSX.Element {
-  const { title, detail } = phaseOf(state)
-  const said = useAnnounced(`${title}. ${detail}`)
-  return (
-    <div className="sr-only" role="status">
-      {said}
-    </div>
-  )
-}
-
 export function App(): React.JSX.Element {
   const state = useAppState()
   const samples = useSpeedHistory(state)
@@ -124,6 +122,12 @@ export function App(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [toggling, setToggling] = useState(false)
   const showError = useCallback((message: string) => setError(message), [])
+  const [said, announce] = useAnnouncer()
+  const main = useRef<HTMLElement>(null)
+  const guide = state !== null && settingUp(state)
+  // Setting up done, the guide goes with the button that did it: the keyboard goes to what's there
+  // in its place.
+  useFocusFallback(main, () => main.current?.querySelector('h2'), guide)
 
   // An error stays long enough to read, then goes.
   useEffect(() => {
@@ -131,6 +135,11 @@ export function App(): React.JSX.Element {
     const timer = setTimeout(() => setError(null), 12_000)
     return () => clearTimeout(timer)
   }, [error])
+
+  // Where things stand, said each time it changes; while setting up, the guide says its own steps.
+  // The speed, chart and shares change every second, and nobody wants those read out.
+  const phase = state && phaseOf(state)
+  useAnnounceChanges(phase && !guide ? `${phase.title}. ${phase.detail}` : null, 2000, announce)
 
   if (!state) {
     return (
@@ -141,6 +150,7 @@ export function App(): React.JSX.Element {
   }
 
   const toggle = (enabled: boolean): void => {
+    if (toggling) return
     setToggling(true)
     api()
       .updateSettings({ enabled })
@@ -149,80 +159,84 @@ export function App(): React.JSX.Element {
   }
 
   return (
-    <div className="app">
-      <Announcer state={state} />
-      {state.update && <UpdateBanner update={state.update} onError={showError} />}
-      <header className="topbar">
-        <Logo size={30} />
-        <div className="brand">
-          <div className="brand-name">{PROJECT.name}</div>
-          <div className="brand-sub">Steam downloads over every connection</div>
+    <AnnounceContext.Provider value={announce}>
+      <div className="app">
+        <div className="sr-only" role="status">
+          {said}
         </div>
-        <Switch
-          size="lg"
-          checked={state.settings.enabled}
-          disabled={toggling}
-          label={state.settings.enabled ? 'Turn Steam Boost off' : 'Turn Steam Boost on'}
-          onChange={toggle}
-        />
-      </header>
+        {state.update && <UpdateBanner update={state.update} onError={showError} />}
+        <header className="topbar">
+          <Logo size={30} />
+          <div className="brand">
+            <h1 className="brand-name">{PROJECT.name}</h1>
+            <div className="brand-sub">Steam downloads over every connection</div>
+          </div>
+          <Switch
+            size="lg"
+            checked={state.settings.enabled}
+            busy={toggling}
+            label={PROJECT.name}
+            onChange={toggle}
+          />
+        </header>
 
-      {error && (
-        <div className="toast" role="alert">
-          <span>{error}</span>
+        {error && (
+          <div className="toast" role="alert">
+            <span>{error}</span>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Dismiss"
+              onClick={() => setError(null)}
+            >
+              <CloseIcon size={14} />
+            </button>
+          </div>
+        )}
+
+        <main ref={main}>
+          {guide ? (
+            <SetupGuide state={state} colorOf={seen.colorOf} onError={showError} />
+          ) : (
+            <Hero state={state} samples={samples} seen={seen} unit={unit} onUnit={setUnit} />
+          )}
+          <AdviceList
+            state={state}
+            onSetCap={(id) => setEditing({ id, editor: 'limits', at: 'month' })}
+          />
+          <SetupCard state={state} />
+          <NetworkList
+            networks={state.networks}
+            running={state.settings.enabled && state.boost.state === 'on'}
+            colorOf={seen.colorOf}
+            unit={unit}
+            editing={editing}
+            onEdit={setEditing}
+            onError={showError}
+          />
+          <SettingsPanel state={state} onError={showError} />
+        </main>
+
+        <footer className="footer">
+          <span>
+            {PROJECT.name} {state.version}
+          </span>
+          <ExternalLink href={PROJECT.github}>GitHub</ExternalLink>
+          <ExternalLink href={PROJECT.site}>Website</ExternalLink>
           <button
             type="button"
-            className="icon-button"
-            aria-label="Dismiss"
-            onClick={() => setError(null)}
+            className="footer-link"
+            onClick={() =>
+              void api()
+                .report()
+                .catch((reason: unknown) => setError(errorMessage(reason)))
+            }
           >
-            <CloseIcon size={14} />
+            Feedback
           </button>
-        </div>
-      )}
-
-      <main>
-        {settingUp(state) ? (
-          <SetupGuide state={state} colorOf={seen.colorOf} onError={showError} />
-        ) : (
-          <Hero state={state} samples={samples} seen={seen} unit={unit} onUnit={setUnit} />
-        )}
-        <AdviceList
-          state={state}
-          onSetCap={(id) => setEditing({ id, editor: 'limits', at: 'month' })}
-        />
-        <SetupCard state={state} />
-        <NetworkList
-          networks={state.networks}
-          running={state.settings.enabled && state.boost.state === 'on'}
-          colorOf={seen.colorOf}
-          unit={unit}
-          editing={editing}
-          onEdit={setEditing}
-          onError={showError}
-        />
-        <SettingsPanel state={state} onError={showError} />
-      </main>
-
-      <footer className="footer">
-        <span>
-          {PROJECT.name} {state.version}
-        </span>
-        <ExternalLink href={PROJECT.github}>GitHub</ExternalLink>
-        <ExternalLink href={PROJECT.site}>Website</ExternalLink>
-        <button
-          type="button"
-          className="footer-link"
-          onClick={() =>
-            void api()
-              .report()
-              .catch((reason: unknown) => setError(errorMessage(reason)))
-          }
-        >
-          Feedback
-        </button>
-        <span className="footer-note">Not affiliated with Valve.</span>
-      </footer>
-    </div>
+          <span className="footer-note">Not affiliated with Valve.</span>
+        </footer>
+      </div>
+    </AnnounceContext.Provider>
   )
 }

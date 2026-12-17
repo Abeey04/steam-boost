@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   HISTORY_SECONDS,
   type AppState,
@@ -43,14 +43,18 @@ export function errorMessage(error: unknown): string {
 }
 
 /** Runs one action at a time per component, saying which one is busy, and hands failures to
- * `onError`. */
+ * `onError`. Asked for another while one runs, it does nothing: so a button can stay as it is,
+ * keyboard and all, marked aria-disabled rather than disabled, which would drop the keyboard. */
 export function useAction(onError: (message: string) => void): {
   busy: string | null
   run: <T>(key: string, action: () => Promise<T>) => Promise<T | undefined>
 } {
   const [busy, setBusy] = useState<string | null>(null)
+  const running = useRef(false)
   const run = useCallback(
     async <T>(key: string, action: () => Promise<T>): Promise<T | undefined> => {
+      if (running.current) return undefined
+      running.current = true
       setBusy(key)
       try {
         return await action()
@@ -58,12 +62,76 @@ export function useAction(onError: (message: string) => void): {
         onError(errorMessage(error))
         return undefined
       } finally {
+        running.current = false
         setBusy(null)
       }
     },
     [onError]
   )
   return { busy, run }
+}
+
+/** Says something to a screen reader, once (App's Announcer). */
+export const AnnounceContext = createContext<(text: string) => void>(() => undefined)
+
+/** What's in the window's one place for announcements: what `announce` was last given, until it
+ * has had time to be said. Then it's emptied, so it isn't read again with the rest. */
+export function useAnnouncer(): [said: string, announce: (text: string) => void] {
+  const [said, setSaid] = useState('')
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const announce = useCallback((text: string) => {
+    clearTimeout(timer.current)
+    setSaid(text)
+    timer.current = setTimeout(() => setSaid(''), 5000)
+  }, [])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  return [said, announce]
+}
+
+/** Announces `text` each time it changes, once it has stayed so for `settleMs`: a count that
+ * flickers between two values is said by nobody. Null: nothing to say. Not at first, since a
+ * screen reader reads the window then anyway. */
+export function useAnnounceChanges(
+  text: string | null,
+  settleMs = 0,
+  /** Where there's no AnnounceContext above. */
+  own?: (text: string) => void
+): void {
+  const fromAbove = useContext(AnnounceContext)
+  const announce = own ?? fromAbove
+  const last = useRef(text)
+  useEffect(() => {
+    if (text === last.current) return
+    const timer = setTimeout(() => {
+      last.current = text
+      if (text) announce(text)
+    }, settleMs)
+    return () => clearTimeout(timer)
+  }, [text, settleMs, announce])
+}
+
+/** When what has the keyboard in `area` goes, a button replaced by what it started, the keyboard
+ * goes to `fallback` rather than back to the top of the window. Looked at each time `key`
+ * changes. */
+export function useFocusFallback(
+  area: React.RefObject<HTMLElement | null>,
+  fallback: () => HTMLElement | null | undefined,
+  key: unknown
+): void {
+  /** The last to have the keyboard was in `area`: taking an element away moves it nowhere. */
+  const had = useRef(false)
+  const take = useRef(fallback)
+  take.current = fallback
+  useEffect(() => {
+    const focusIn = (event: FocusEvent): void => {
+      had.current = area.current?.contains(event.target as Node) ?? false
+    }
+    document.addEventListener('focusin', focusIn)
+    return () => document.removeEventListener('focusin', focusIn)
+  }, [area])
+  useEffect(() => {
+    if (had.current && document.activeElement === document.body) take.current()?.focus()
+  }, [key])
 }
 
 /** `samples` from the minute up to `now`. By the time, not by how many there are: a window that was

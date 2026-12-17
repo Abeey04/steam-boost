@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import { api, useAction } from '../api'
+import { useContext, useEffect, useId, useRef, useState } from 'react'
+import { AnnounceContext, api, useAction, useFocusFallback } from '../api'
 import { joinNames, RESTART_PROBLEM } from '../format'
 import { AlertIcon, CheckIcon, ChevronIcon, InfoIcon, SpinnerIcon } from '../icons'
 import type { Advice, AppState, NetworkView } from '../types'
@@ -230,7 +230,8 @@ export function AdviceList({
   /** The one opened here; null: all closed. Until one is, the first is. */
   const [opened, setOpened] = useState<string | null | undefined>(undefined)
   const [done, setDone] = useState<(Done & { id: string }) | null>(null)
-  const list = useRef<HTMLUListElement>(null)
+  const card = useRef<HTMLElement>(null)
+  const announce = useContext(AnnounceContext)
   const open = advice.some(({ id }) => id === opened)
     ? opened
     : opened === null
@@ -240,33 +241,25 @@ export function AdviceList({
   // Put right means gone: the main process looks again after a fix, and leaves out what's fixed.
   const gone = done !== null && !advice.some(({ id }) => id === done.id)
   useEffect(() => {
-    if (!done || gone) return
+    if (!done) return
+    if (gone) return announce(`${done.title}. ${done.text}`)
     const timer = setTimeout(() => setDone(null), FIXED_WITHIN_MS)
     return () => clearTimeout(timer)
-  }, [done, gone])
+  }, [done, gone, announce])
 
   // When one goes while it has the keyboard, the next one takes it.
-  const ids = advice.map(({ id }) => id).join()
-  const hadFocus = useRef(false)
-  useEffect(() => {
-    if (hadFocus.current && document.activeElement === document.body) {
-      list.current?.querySelector<HTMLElement>('.advice-head')?.focus()
-    }
-  }, [ids])
+  useFocusFallback(
+    card,
+    () => card.current?.querySelector<HTMLElement>('.advice-head, .advice-done .link'),
+    advice.map(({ id }) => id).join()
+  )
 
   if (advice.length === 0 && !gone) return null
   return (
-    <section
-      className="card advice"
-      onFocus={() => (hadFocus.current = true)}
-      onBlur={(event) => {
-        // Not when the element that has it is being taken away: nothing takes it over then.
-        if (event.relatedTarget) hadFocus.current = false
-      }}
-    >
+    <section className="card advice" ref={card}>
       <h2 className="sr-only">Worth knowing</h2>
       {done && gone && (
-        <div className="advice-done" role="status">
+        <div className="advice-done">
           <span className="step-mark" aria-hidden>
             <CheckIcon size={14} />
           </span>
@@ -280,7 +273,7 @@ export function AdviceList({
         </div>
       )}
       {advice.length > 0 && (
-        <ul className="advice-list" ref={list}>
+        <ul className="advice-list">
           {advice.map((each) => (
             <AdviceItem
               key={each.id}

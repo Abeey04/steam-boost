@@ -157,7 +157,7 @@ function NetworkRow({
         <Switch
           size="sm"
           checked={network.enabled}
-          disabled={busy}
+          busy={busy}
           label={`Use ${label}`}
           onChange={onToggle}
         />

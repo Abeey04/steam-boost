@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { api, useAction } from '../api'
+import { useRef, useState } from 'react'
+import { api, useAction, useAnnounceChanges, useFocusFallback } from '../api'
 import { phaseOf, RESTART_PROBLEM } from '../format'
 import { AlertIcon, KindIcon, SpinnerIcon } from '../icons'
 import type { AppState, RestartResult } from '../types'
@@ -93,14 +93,17 @@ export function SetupGuide({
     <button
       type="button"
       className={`btn btn-wide${quiet ? '' : ' btn-primary'}`}
-      disabled={busy !== null || disabled}
-      onClick={onClick}
+      aria-disabled={busy !== null || disabled}
+      onClick={() => {
+        if (!disabled) onClick()
+      }}
     >
       {label}
     </button>
   )
 
   let view: View
+  const card = useRef<HTMLElement>(null)
   if (doing === 'hosts') {
     view = { title: 'Setting up…', text: prompt.now, icon: 'spin' }
   } else if (doing === 'restart') {
@@ -120,7 +123,7 @@ export function SetupGuide({
         <button
           type="button"
           className="btn"
-          disabled={busy !== null}
+          aria-disabled={busy !== null}
           onClick={() => void run('retry', () => api().retry())}
         >
           {busy === 'retry' ? 'Trying…' : 'Try again'}
@@ -144,7 +147,7 @@ export function SetupGuide({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy !== null}
+            aria-disabled={busy !== null}
             onClick={() =>
               pointAndRestart('lan', true, () => api().updateSettings({ addressMode: 'lan' }))
             }
@@ -162,7 +165,7 @@ export function SetupGuide({
           <button
             type="button"
             className="btn"
-            disabled={busy !== null}
+            aria-disabled={busy !== null}
             onClick={() => pointAndRestart('restart', false)}
           >
             Restart Steam again
@@ -227,11 +230,16 @@ export function SetupGuide({
     }
   }
 
+  // Each step is said as it comes, and a button that goes with its step leaves the keyboard on
+  // the title of the next.
+  useAnnounceChanges(`${view.title} ${view.text}`)
+  useFocusFallback(card, () => card.current?.querySelector('h2'), view.title)
+
   return (
-    <section className="card guide">
+    <section className="card guide" ref={card}>
       <div className="guide-head">
         {view.eyebrow && <div className="eyebrow">{view.eyebrow}</div>}
-        <h2 className={`guide-title${view.icon === 'alert' ? ' bad' : ''}`}>
+        <h2 className={`guide-title${view.icon === 'alert' ? ' bad' : ''}`} tabIndex={-1}>
           {view.icon === 'spin' && <SpinnerIcon size={16} />}
           {view.icon === 'alert' && <AlertIcon size={16} />}
           {view.title}

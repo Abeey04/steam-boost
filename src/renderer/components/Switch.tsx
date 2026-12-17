@@ -1,15 +1,21 @@
+/** On or off. While what it started is under way it stays where it is, keyboard and all, and
+ * does nothing. */
 export function Switch({
   checked,
   onChange,
   label,
   size = 'md',
-  disabled = false
+  busy = false,
+  describedBy
 }: {
   checked: boolean
   onChange: (checked: boolean) => void
+  /** What it switches, not which way: whether it's on is said with it. */
   label: string
   size?: 'sm' | 'md' | 'lg'
-  disabled?: boolean
+  busy?: boolean
+  /** The id of what says more about it. */
+  describedBy?: string
 }): React.JSX.Element {
   return (
     <button
@@ -17,10 +23,12 @@ export function Switch({
       role="switch"
       aria-checked={checked}
       aria-label={label}
-      title={label}
-      disabled={disabled}
+      aria-describedby={describedBy}
+      aria-disabled={busy}
       className={`switch switch-${size}${checked ? ' on' : ''}`}
-      onClick={() => onChange(!checked)}
+      onClick={() => {
+        if (!busy) onChange(!checked)
+      }}
     >
       <span className="knob" />
     </button>

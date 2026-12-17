@@ -184,7 +184,9 @@ export function Hero({
     <section className={`card hero phase-${phase}`}>
       <div className="hero-status">
         <span className={`dot tone-${TONE[phase]}`} aria-hidden />
-        <h2 className="hero-title">{title}</h2>
+        <h2 className="hero-title" tabIndex={-1}>
+          {title}
+        </h2>
         {gain >= 5 && (
           <span className="gain">
             +{gain}% on top of {fastest.label}

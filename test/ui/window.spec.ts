@@ -201,6 +201,100 @@ test('settings: the everyday ones first, and notifications can be turned off', a
   expect(errors).toEqual([])
 })
 
+test('every control is reached with Tab, named, and shows where the keyboard is', async ({
+  page
+}) => {
+  await open(page, 'advice')
+  await page.getByRole('heading', { name: 'Settings' }).click()
+  await page.getByText('Other adapters').click()
+  // From the top: a click where nothing is sets where Tab starts.
+  await page.mouse.click(1, 1)
+  const reached: string[] = []
+  for (let stop = 0; stop < 70; stop++) {
+    await page.keyboard.press('Tab')
+    const focused = page.locator(':focus')
+    if ((await focused.count()) === 0) break
+    const name = await page.evaluate(`(() => {
+      const element = document.activeElement
+      const style = getComputedStyle(element)
+      const ring = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2
+      const named = element.getAttribute('aria-label') ?? element.textContent.trim()
+      return (ring ? '' : 'NO RING ') + (named || 'NO NAME')
+    })()`)
+    if (reached.includes(name as string)) break
+    reached.push(name as string)
+  }
+  expect(reached.filter((name) => /NO RING|NO NAME/.test(name))).toEqual([])
+  for (const control of [
+    'Steam Boost',
+    'Mbps',
+    'Keep it for Steam only',
+    'Ethernet and Wi-Fi share one internet line',
+    'Details',
+    'Set limits for Wi-Fi',
+    'Use Phone (USB tethering)',
+    'Use NordLynx',
+    'Notifications',
+    'LAN address',
+    'Undo setup',
+    'Feedback'
+  ]) {
+    expect(
+      reached.some((name) => name.startsWith(control)),
+      `${control} in ${reached}`
+    ).toBe(true)
+  }
+})
+
+test('a switch keeps the keyboard while it works, and things keep their place', async ({
+  page
+}) => {
+  await open(page, 'boosting')
+  const phone = page.getByRole('switch', { name: 'Use Phone (USB tethering)' })
+  await phone.focus()
+  await page.keyboard.press('Space')
+  await expect(phone).toHaveAttribute('aria-disabled', 'true')
+  await expect(phone).toBeFocused()
+  await settle(page)
+  await expect(phone).not.toBeChecked()
+  await expect(phone).toBeFocused()
+  const details = page.getByRole('button', { name: 'Details' })
+  await details.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: 'Hide' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Hide' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByText('Steam is pointed here')).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Steam is pointed here')).toBeHidden()
+})
+
+test('a change of where things stand is said once, and the speeds never are', async ({ page }) => {
+  await open(page, 'capped', 'light', 30)
+  await page.evaluate(`(() => {
+    const said = (window.said = [])
+    const region = document.querySelector('[role="status"]')
+    new MutationObserver(() => region.textContent && said.push(region.textContent)).observe(region, {
+      childList: true,
+      subtree: true,
+      characterData: true
+    })
+  })()`)
+  await settle(page, 30_000)
+  expect(await page.evaluate('window.said')).toEqual([
+    'Downloading. Steam is downloading over 1 connection.'
+  ])
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Steam Boost')
+  await expect(page.getByRole('switch', { name: 'Steam Boost' })).toBeChecked()
+})
+
+test('in high contrast, switches, bars and marks still show', async ({ page }) => {
+  await page.setViewportSize({ width: 480, height: 1250 })
+  await page.emulateMedia({ forcedColors: 'active' })
+  await open(page, 'boosting')
+  await page.getByRole('heading', { name: 'Settings' }).click()
+  await expect(page).toHaveScreenshot('boosting-high-contrast.png')
+})
+
 test('one piece of advice is open at a time, and one put away stays away', async ({ page }) => {
   await open(page, 'advice')
   const first = page.getByRole('button', { name: 'Everything on this PC is using' })
@@ -234,8 +328,9 @@ test('a fix says it waits for Windows, then what to do next', async ({ page }) =
   await page.getByRole('button', { name: 'Keep both connections' }).click()
   await expect(page.getByRole('button', { name: 'Waiting for Windows' })).toBeVisible()
   await settle(page)
-  await expect(page.getByText('Windows will keep both connections')).toBeVisible()
-  await expect(page.getByText('Restart Windows for that to count.')).toBeVisible()
+  const card = page.locator('.advice')
+  await expect(card.getByText('Windows will keep both connections')).toBeVisible()
+  await expect(card.getByText('Restart Windows for that to count.')).toBeVisible()
 })
 
 test('a fix that fails says why where it was asked for, and can be tried again', async ({
@@ -254,4 +349,5 @@ test("a fix that's called off leaves the advice as it was", async ({ page }) => 
   await settle(page, 6000)
   await expect(page.getByRole('button', { name: 'Keep both connections' })).toBeVisible()
   await expect(page.getByText('Windows will keep both connections')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Keep both connections' })).toBeFocused()
 })

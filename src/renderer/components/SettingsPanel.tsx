@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { api, useAction } from '../api'
+import { useContext, useId, useState } from 'react'
+import { AnnounceContext, api, useAction } from '../api'
 import { ChevronIcon } from '../icons'
 import type { AppState, SettingsPatch } from '../types'
 import { Segmented } from './Segmented'
@@ -14,22 +14,32 @@ function ToggleRow({
   title,
   detail,
   checked,
-  disabled,
+  busy,
   onChange
 }: {
   title: string
   detail: string
   checked: boolean
-  disabled: boolean
+  busy: boolean
   onChange: (checked: boolean) => void
 }): React.JSX.Element {
+  const id = useId()
   return (
     <div className="setting">
       <div>
         <div className="setting-title">{title}</div>
-        <div className="setting-detail">{detail}</div>
+        <div className="setting-detail" id={id}>
+          {detail}
+        </div>
       </div>
-      <Switch size="sm" checked={checked} disabled={disabled} label={title} onChange={onChange} />
+      <Switch
+        size="sm"
+        checked={checked}
+        busy={busy}
+        label={title}
+        describedBy={id}
+        onChange={onChange}
+      />
     </div>
   )
 }
@@ -43,6 +53,7 @@ export function SettingsPanel({
 }): React.JSX.Element {
   const { busy, run } = useAction(onError)
   const [copied, setCopied] = useState(false)
+  const announce = useContext(AnnounceContext)
   const { settings } = state
   const change = (patch: SettingsPatch): void => {
     void run('settings', () => api().updateSettings(patch))
@@ -60,7 +71,7 @@ export function SettingsPanel({
           title={state.platform === 'darwin' ? 'Open at login' : 'Start with Windows'}
           detail="Starts in the tray, so the boost is there whenever Steam downloads."
           checked={settings.startAtLogin}
-          disabled={busy !== null}
+          busy={busy !== null}
           onChange={(startAtLogin) => change({ startAtLogin })}
         />
       )}
@@ -68,14 +79,14 @@ export function SettingsPanel({
         title="Keep running in the tray"
         detail="Closing the window leaves the boost on. Quit from the tray icon."
         checked={settings.closeToTray}
-        disabled={busy !== null}
+        busy={busy !== null}
         onChange={(closeToTray) => change({ closeToTray })}
       />
       <ToggleRow
         title="Notifications"
         detail="Tell me when a download finishes or a connection reaches its cap."
         checked={settings.notifications}
-        disabled={busy !== null}
+        busy={busy !== null}
         onChange={(notifications) => change({ notifications })}
       />
 
@@ -100,7 +111,7 @@ export function SettingsPanel({
         title="HTTPS pass-through"
         detail="Also answers on port 443, for Steam versions that talk HTTPS to a cache (seen on Linux and the Steam Deck)."
         checked={settings.httpsPassthrough}
-        disabled={busy !== null}
+        busy={busy !== null}
         onChange={(httpsPassthrough) => change({ httpsPassthrough })}
       />
 
@@ -118,6 +129,7 @@ export function SettingsPanel({
           onClick={() =>
             void run('copy', async () => {
               await api().copyDiagnostics()
+              announce('Copied the diagnostics.')
               setCopied(true)
               setTimeout(() => setCopied(false), 2000)
             })
@@ -136,7 +148,7 @@ export function SettingsPanel({
           <button
             type="button"
             className="btn btn-danger"
-            disabled={busy !== null}
+            aria-busy={busy !== null}
             onClick={() => void run('teardown', () => api().tearDown())}
           >
             {busy === 'teardown' ? 'Undoing…' : 'Undo setup'}

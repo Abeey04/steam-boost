@@ -10,7 +10,7 @@
   /* A switch that's off, against the window, a card and its white knob. */
   --switch-off: #858e9b;
   /* Round a field: 3:1 against what it's on, where the theme's lines only part things. */
-  --field-line: #858e9b;
+  --field-line: #78818e;
   /* For a second connection of a kind, and for kinds the theme has no colour for. Marks only,
      like the theme's --wifi, --phone and --ethernet. */
   --teal: #0f8f86;
@@ -69,6 +69,11 @@ h2 {
   font-size: 11.5px;
 }
 
+/* Hidden is hidden, whatever display a class gives it. */
+[hidden] {
+  display: none !important;
+}
+
 /* For screen readers alone: what the layout already says to everyone else. */
 .sr-only {
   position: absolute;
@@ -118,6 +123,7 @@ main {
 }
 
 .brand-name {
+  margin: 0;
   font-size: 16.5px;
   font-weight: 750;
   font-stretch: var(--wide);
@@ -751,6 +757,14 @@ main {
 
 /* Set up: one line once it works, opening to the three things that make it work */
 
+.card.setup {
+  padding: 0;
+}
+
+.setup .steps {
+  padding: 2px 16px 16px;
+}
+
 .setup-done {
   display: flex;
   align-items: center;
@@ -850,6 +864,17 @@ main {
   text-underline-offset: 3px;
 }
 
+.link[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* A connection's links are small: each is hit over 24 pixels' height, without taking more room. */
+.net-links .link {
+  margin: -3px 0;
+  padding: 3px 0;
+}
+
 .link.quiet {
   color: var(--text-2);
 }
@@ -886,7 +911,7 @@ main {
   background: var(--brand-ink);
 }
 
-.switch:disabled {
+.switch[aria-disabled='true'] {
   opacity: 0.55;
   cursor: default;
 }
@@ -1381,7 +1406,7 @@ main {
     padding: 12px 10px 16px;
   }
 
-  .card:not(.advice) {
+  .card:not(.advice, .setup) {
     padding: 12px;
   }
 
@@ -1454,5 +1479,53 @@ main {
 
   .setting {
     flex-wrap: wrap;
+  }
+}
+
+/* Windows' high contrast themes: the system's colours for everything, except what a colour is the
+   point of (each connection's in the chart, its share, a cap's bar), which keep theirs over a
+   line. A switch is drawn with the system's colours, on in the colour it gives a selection. */
+@media (forced-colors: active) {
+  .dot,
+  .swatch,
+  .share-bar span,
+  .meter,
+  .game-progress,
+  .banner-progress {
+    forced-color-adjust: none;
+  }
+
+  .meter,
+  .game-progress,
+  .banner-progress {
+    outline: 1px solid CanvasText;
+  }
+
+  .switch {
+    border: 1px solid ButtonText;
+    background: Canvas;
+  }
+
+  .switch .knob {
+    top: 2px;
+    left: 2px;
+    background: ButtonText;
+    box-shadow: none;
+  }
+
+  .switch.on {
+    background: SelectedItem;
+  }
+
+  .switch.on .knob {
+    background: SelectedItemText;
+  }
+
+  .segmented button[aria-pressed='true'] {
+    outline: 2px solid SelectedItem;
+  }
+
+  .chart-band {
+    fill-opacity: 0.4;
   }
 }
