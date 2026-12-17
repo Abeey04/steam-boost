@@ -171,13 +171,15 @@ function fetchStatus(address: string): Promise<SteamBoostStats | null> {
         res.on('data', (part: Buffer) => parts.push(part))
         res.on('end', () => {
           try {
-            resolve(
-              res.statusCode === 200 ? JSON.parse(Buffer.concat(parts).toString('utf8')) : null
-            )
+            const status = JSON.parse(Buffer.concat(parts).toString('utf8'))
+            // Some other program on port 80 may well answer 200, with a page of its own.
+            resolve(res.statusCode === 200 && Array.isArray(status?.networks) ? status : null)
           } catch {
             resolve(null)
           }
         })
+        // Cut off halfway: there's no 'end' then.
+        res.on('close', () => resolve(null))
       }
     )
     req.on('timeout', () => req.destroy())

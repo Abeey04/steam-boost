@@ -9,9 +9,11 @@ import {
   type ServerResponse
 } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
-import type { AddressInfo } from 'node:net'
+import { createSocket } from 'node:dgram'
+import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { NetworkInterfaceInfo } from '../src/shared/network'
+import { SteamBoost, type SteamBoostOptions } from '../src/main/steam/steamBoost'
 import { STEAM_USER_AGENT } from '../src/main/steam/steamHosts'
 
 // A stand-in for Steam's side of things: a content server, reachable over "networks" that are
@@ -38,8 +40,9 @@ export interface Link {
   /** Bytes a second one connection manages at most. */
   perConnectionBytesPerSec?: number
   /** ok: serves. reset: drops connections. stall: sends half an answer, then nothing.
-   * error: answers 503. */
-  mode?: 'ok' | 'reset' | 'stall' | 'error'
+   * error: answers 503. forbidden: answers 403. portal: answers as a connection that wants someone
+   * to sign in or pay first does, with its own page or a redirect to it. */
+  mode?: 'ok' | 'reset' | 'stall' | 'error' | 'forbidden' | 'portal'
 }
 
 /** Bytes go out at `rate`, in the order they were asked for: one internet connection. */
@@ -100,6 +103,7 @@ export async function startMockCdn({
   const pipes = new Map<string, Pipe>()
   const servedBy = new Map<string, number>()
   const hostsSeen = new Set<string>()
+  let portals = 0
 
   const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const from = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '')
@@ -113,6 +117,22 @@ export async function startMockCdn({
     if (link.mode === 'error') {
       res.writeHead(503, { 'content-type': 'text/plain', 'content-length': 4 })
       res.end('busy')
+      return
+    }
+    if (link.mode === 'forbidden') {
+      res.writeHead(403, { 'content-length': 0 })
+      res.end()
+      return
+    }
+    if (link.mode === 'portal') {
+      const page = '<html>Top up to carry on</html>'.padEnd(20_000)
+      if (portals++ % 2 === 0) {
+        res.writeHead(302, { location: 'http://portal.example/', 'content-length': 0 })
+        res.end()
+      } else {
+        res.writeHead(200, { 'content-type': 'text/html', 'content-length': page.length })
+        res.end(page)
+      }
       return
     }
     const match = /^\/depot\/\d+\/chunk\/([0-9a-f]{40})$/.exec(req.url ?? '')
@@ -194,6 +214,170 @@ export async function startMockCdn({
         s.closeAllConnections()
         await new Promise<void>((resolve) => s.close(() => resolve()))
       }
+    }
+  }
+}
+
+export interface Relay {
+  port: number
+  /** Every connection open now goes dead without closing, as the sockets of a computer that slept
+   * or a router that restarted do: nothing more comes through it, and nothing says so. */
+  goSilent(): void
+  close(): Promise<void>
+}
+
+/** Stands between the boost and a server, passing connections on from the address they came from. */
+export async function startRelay(port: number): Promise<Relay> {
+  const pairs = new Set<[Socket, Socket]>()
+  const server = createTcpServer((near) => {
+    const far = connect({ host: '127.0.0.1', port, localAddress: near.remoteAddress })
+    const pair: [Socket, Socket] = [near, far]
+    pairs.add(pair)
+    for (const socket of pair) {
+      socket.on('error', () => {})
+      socket.on('close', () => {
+        near.destroy()
+        far.destroy()
+        pairs.delete(pair)
+      })
+    }
+    near.pipe(far).pipe(near)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return {
+    port: (server.address() as AddressInfo).port,
+    goSilent: () => {
+      for (const [near, far] of pairs) {
+        near.unpipe(far).pause()
+        far.unpipe(near).pause()
+      }
+    },
+    close: async () => {
+      for (const [near, far] of pairs) {
+        near.destroy()
+        far.destroy()
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  }
+}
+
+export interface MockDns {
+  /** "127.0.0.1:53123", for NetworkInterfaceInfo.dnsServers. */
+  server: string
+  /** Every IPv4 question asked, and the address it came from. */
+  asked: { name: string; from: string }[]
+  close(): Promise<void>
+}
+
+/** A DNS server on loopback. `answer` gives a name's IPv4 addresses (none: no such name), or
+ * 'silence'. */
+export async function startMockDns(
+  answer: (name: string) => string[] | 'silence',
+  { delayMs = 0 } = {}
+): Promise<MockDns> {
+  const asked: MockDns['asked'] = []
+  const socket = createSocket('udp4')
+  socket.on('message', (query, from) => {
+    const labels: string[] = []
+    let at = 12
+    while (query[at] > 0) {
+      labels.push(query.toString('latin1', at + 1, at + 1 + query[at]))
+      at += 1 + query[at]
+    }
+    const question = query.subarray(12, at + 5)
+    const isA = question.readUInt16BE(question.length - 4) === 1
+    const name = labels.join('.').toLowerCase()
+    if (isA) asked.push({ name, from: from.address })
+    const found = answer(name)
+    if (found === 'silence') return
+    const addresses = isA ? found : []
+    const head = Buffer.alloc(12)
+    query.copy(head, 0, 0, 2)
+    head.writeUInt16BE(found.length > 0 ? 0x8180 : 0x8183, 2)
+    head.writeUInt16BE(1, 4)
+    head.writeUInt16BE(addresses.length, 6)
+    const records = addresses.map((address) =>
+      // The question's name again, type A, class IN, for 60 s, four bytes.
+      Buffer.from([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, ...address.split('.').map(Number)])
+    )
+    const reply = Buffer.concat([head, question, ...records])
+    setTimeout(() => socket.send(reply, from.port, from.address), delayMs)
+  })
+  socket.on('error', () => {})
+  socket.bind(0, '127.0.0.1')
+  await once(socket, 'listening')
+  return {
+    server: `127.0.0.1:${socket.address().port}`,
+    asked,
+    close: () => new Promise((resolve) => socket.close(() => resolve()))
+  }
+}
+
+/** The first bytes of a TLS connection to `name` (a ClientHello), which is all the boost reads of
+ * one: a test can send anything after them. */
+export function clientHello(name: string): Buffer {
+  const size = (bytes: number, of: number): Buffer => {
+    const out = Buffer.alloc(bytes)
+    out.writeUIntBE(of, 0, bytes)
+    return out
+  }
+  const withSize = (bytes: number, body: Buffer): Buffer =>
+    Buffer.concat([size(bytes, body.length), body])
+  const entry = Buffer.concat([Buffer.from([0]), withSize(2, Buffer.from(name))])
+  const serverName = Buffer.concat([size(2, 0), withSize(2, withSize(2, entry))])
+  const hello = Buffer.concat([
+    Buffer.from([3, 3]),
+    Buffer.alloc(32, 7),
+    Buffer.from([0, 0, 2, 0x13, 0x01, 1, 0]),
+    withSize(2, serverName)
+  ])
+  const handshake = Buffer.concat([Buffer.from([1]), withSize(3, hello)])
+  return Buffer.concat([Buffer.from([0x16, 3, 1]), withSize(2, handshake)])
+}
+
+export interface ScriptedServer {
+  port: number
+  /** The head of every request so far. */
+  requests: string[]
+  /** Connections open now. */
+  sockets: Set<Socket>
+  close(): Promise<void>
+}
+
+/** A server that answers each request however `answer` writes it on the socket, right or wrong:
+ * for the answers a real HTTP server wouldn't give. */
+export async function startScriptedServer(
+  answer: (socket: Socket, head: string) => void,
+  listen = { host: '127.0.0.1', port: 0 }
+): Promise<ScriptedServer> {
+  const requests: string[] = []
+  const sockets = new Set<Socket>()
+  const server = createTcpServer((socket) => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
+    socket.on('error', () => {})
+    let text = ''
+    socket.on('data', (data: Buffer) => {
+      text += data.toString('latin1')
+      for (let end = text.indexOf('\r\n\r\n'); end >= 0; end = text.indexOf('\r\n\r\n')) {
+        const head = text.slice(0, end)
+        text = text.slice(end + 4)
+        requests.push(head)
+        answer(socket, head)
+      }
+    })
+  })
+  server.listen(listen.port, listen.host)
+  await once(server, 'listening')
+  return {
+    port: (server.address() as AddressInfo).port,
+    requests,
+    sockets,
+    close: async () => {
+      for (const socket of sockets) socket.destroy()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
     }
   }
 }
@@ -301,3 +485,35 @@ export async function runSteamClient({
   result.bytesPerSec = result.bytes / ((performance.now() - startedAt) / 1000)
   return result
 }
+
+// The two internet connections most tests use, and a boost that uses them.
+
+export const fibre = loopbackNetwork('fibre', '127.0.0.2')
+export const phone = loopbackNetwork('phone', '127.0.0.3')
+export const FIBRE: Link = { bytesPerSec: 6 * MB, latencyMs: 20 }
+export const PHONE: Link = { bytesPerSec: 2 * MB, latencyMs: 60 }
+
+export async function startBoost(
+  cdn: { port: number; tlsPort?: number | null },
+  networks: () => NetworkInterfaceInfo[],
+  options: Partial<SteamBoostOptions> = {}
+): Promise<{ boost: SteamBoost; port: number; tlsPort: number | null }> {
+  const boost = new SteamBoost({
+    address: '127.0.0.1',
+    httpPort: 0,
+    tlsPort: null,
+    networks,
+    upstreamHttpPort: cdn.port,
+    upstreamTlsPort: cdn.tlsPort ?? undefined,
+    resolveHost: async () => [{ address: '127.0.0.1', family: 4 }],
+    stallTimeoutMs: 1500,
+    ...options
+  })
+  await boost.start()
+  const { http, tls } = boost.listening()
+  const portOf = (where: string | null): number | null =>
+    where ? Number(where.split(':').pop()) : null
+  return { boost, port: portOf(http)!, tlsPort: portOf(tls) }
+}
+
+export const mbps = (bytesPerSec: number): string => `${(bytesPerSec / MB).toFixed(2)} MB/s`

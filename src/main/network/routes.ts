@@ -14,6 +14,7 @@ import { isIP, type Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import type { IpFamily, NetworkInterfaceInfo } from '../../shared/network'
 import { connectRoute } from './deviceBinding'
+import { NetworkResolver } from './resolver'
 
 export interface NetworkRoute {
   device: string
@@ -24,8 +25,11 @@ export interface NetworkRoute {
 
 export type RemoteAddress = { address: string; family: IpFamily }
 
-/** Test seam for an AAAA-only hostname without modifying system DNS. */
-type ResolveHost = (host: string) => Promise<RemoteAddress[]>
+export type ResolveHost = (host: string) => Promise<RemoteAddress[]>
+
+/** The OS's own lookup: its hosts file, its cache, and the DNS servers it prefers. */
+const osLookup: ResolveHost = async (name) =>
+  (await lookup(name, { all: true, order: 'verbatim' })) as RemoteAddress[]
 
 /** URL.hostname brackets IPv6 literals; sockets and isIP expect the unbracketed address. */
 export function targetHost(target: URL): string {
@@ -34,8 +38,7 @@ export function targetHost(target: URL): string {
 
 async function resolveTarget(
   host: string,
-  resolveHost: ResolveHost = async (name) =>
-    (await lookup(name, { all: true, order: 'verbatim' })) as RemoteAddress[]
+  resolveHost: ResolveHost = osLookup
 ): Promise<RemoteAddress[]> {
   const literalFamily = isIP(host)
   if (literalFamily) return [{ address: host, family: literalFamily as IpFamily }]
@@ -127,8 +130,39 @@ const abortError = (): DOMException => new DOMException('Aborted', 'AbortError')
 // its whole timeout. It is also Node's autoSelectFamilyAttemptTimeout.
 const ATTEMPT_DELAY_MS = 250
 
-/** By network and host, the route that last connected: where the next connection starts. */
-const lastGoodRoute = new Map<string, string>()
+/** By host, the route that last connected: where the next connection starts. Only among the same
+ * addresses it was found best of: once DNS says otherwise, what it says goes first again. */
+export class LastRoutes {
+  private readonly last = new Map<string, { route: string; among: string }>()
+
+  constructor(private readonly limit = 256) {}
+
+  private static among(routes: readonly NetworkRoute[]): string {
+    return routes.map(routeKey).sort().join()
+  }
+
+  preferred(host: string, routes: readonly NetworkRoute[]): string | undefined {
+    const last = this.last.get(host)
+    return last?.among === LastRoutes.among(routes) ? last.route : undefined
+  }
+
+  worked(host: string, route: NetworkRoute, routes: readonly NetworkRoute[]): void {
+    this.last.delete(host)
+    this.last.set(host, { route: routeKey(route), among: LastRoutes.among(routes) })
+    // Steam moves from server to server: the one unused longest makes room.
+    if (this.last.size > this.limit) this.last.delete(this.last.keys().next().value ?? '')
+  }
+
+  /** `route` failed (or, without one, whichever it is answers nothing). */
+  failed(host: string, route?: NetworkRoute): void {
+    if (!route || this.last.get(host)?.route === routeKey(route)) this.last.delete(host)
+  }
+
+  get size(): number {
+    return this.last.size
+  }
+}
+
 const routeKey = (route: NetworkRoute): string => `${route.localAddress} ${route.remoteAddress}`
 
 /** The route that last worked first, then the rest alternating between address families, as
@@ -149,8 +183,7 @@ function attemptOrder(routes: NetworkRoute[], preferred: string | undefined): Ne
  * A socket to `host` through `iface`, racing its compatible routes as RFC 8305 does: whichever
  * completes its handshake first is kept, and the others are dropped. `secure` wraps the TCP
  * socket in TLS before that point, so a route whose TLS handshake never finishes is given up on
- * just like one that never connects. Exported for Steam boost's TLS pass-through, which carries
- * a raw TCP connection over a chosen network (see steam/steamBoost.ts).
+ * just like one that never connects.
  */
 export async function connectOnInterface(
   iface: NetworkInterfaceInfo,
@@ -159,13 +192,14 @@ export async function connectOnInterface(
   secure: ((socket: Socket) => Socket) | null,
   timeoutMs: number,
   signal: AbortSignal,
-  resolveHost?: ResolveHost
+  resolveHost?: ResolveHost,
+  lastRoutes = new LastRoutes()
 ): Promise<Socket> {
-  const deadline = Date.now() + timeoutMs
+  const deadline = performance.now() + timeoutMs
   const found = routesFor(iface, await resolveTargetWithin(host, timeoutMs, signal, resolveHost))
   if (found.length === 0) throw new NoCompatibleRouteError(host)
-  const memory = `${iface.id} ${host}:${port}`
-  const routes = attemptOrder(found, lastGoodRoute.get(memory))
+  const server = `${host}:${port}`
+  const routes = attemptOrder(found, lastRoutes.preferred(server, found))
 
   return new Promise<Socket>((resolve, reject) => {
     const racing = new Set<{ tcp: Socket; socket: Socket }>()
@@ -191,7 +225,7 @@ export async function connectOnInterface(
     const onAbort = (): void => finish(abortError())
     const timer = setTimeout(
       () => finish(new Error('Connection stalled: could not connect')),
-      Math.max(1, deadline - Date.now())
+      Math.max(1, deadline - performance.now())
     )
 
     const launch = (): void => {
@@ -212,7 +246,7 @@ export async function connectOnInterface(
       }
       const onConnected = (): void => {
         detach()
-        lastGoodRoute.set(memory, routeKey(route))
+        lastRoutes.worked(server, route, found)
         finish(null, socket)
       }
       const onError = (error: Error): void => {
@@ -220,7 +254,7 @@ export async function connectOnInterface(
         socket.destroy()
         tcp.destroy()
         lastError = error
-        if (lastGoodRoute.get(memory) === routeKey(route)) lastGoodRoute.delete(memory)
+        lastRoutes.failed(server, route)
         // A route that fails hands over at once rather than after its delay.
         if (next < routes.length) launch()
         else if (racing.size === 0) finish(lastError)
@@ -301,47 +335,45 @@ export interface ResponseStart {
  * Every new socket asks for the network as it is now, so one that comes back with a new
  * address is reached at that one.
  */
+/** Closes the sockets an agent keeps for reuse, not those in use. */
+function closeIdle(agent: HttpAgent): void {
+  for (const sockets of Object.values(agent.freeSockets)) {
+    for (const socket of sockets ?? []) socket.destroy()
+  }
+}
+
 export class StreamConnection {
   private readonly lifetime = new AbortController()
   private readonly http: HttpAgent
   private readonly https: HttpsAgent
+  private readonly resolver: NetworkResolver
+  private readonly lastRoutes = new LastRoutes()
 
   private readonly timeoutMs: number
+  private readonly connectTimeoutMs: number
 
   constructor(
     /** The network, or undefined while it isn't connected. */
-    network: () => NetworkInterfaceInfo | undefined,
+    private readonly network: () => NetworkInterfaceInfo | undefined,
     {
       timeoutMs,
       connectTimeoutMs = timeoutMs,
-      resolveHost
+      resolveHost = osLookup
     }: {
       /** How long a request may take to get its response headers, connecting included. */
       timeoutMs: number
       /** How long opening a socket may take: DNS, TCP and TLS. Shorter than `timeoutMs`, so a
        * network that can't get through is found out before a slow server would be. */
       connectTimeoutMs?: number
+      /** Test seam: stands in for the OS's lookup. */
       resolveHost?: ResolveHost
     }
   ) {
     this.timeoutMs = timeoutMs
-    const open: Open = async (options, secure) => {
-      const iface = network()
-      if (!iface) throw new Error('The network is not connected')
-      return connectOnInterface(
-        iface,
-        options.host ?? '',
-        Number(options.port),
-        secure,
-        Math.min(connectTimeoutMs, timeoutMs),
-        // Given up on when its request is, not only when the stream closes: a request abandoned
-        // mid-connect (a stuck connection being replaced) shouldn't leave a handshake running.
-        options.connectSignal
-          ? AbortSignal.any([this.lifetime.signal, options.connectSignal])
-          : this.lifetime.signal,
-        resolveHost
-      )
-    }
+    this.connectTimeoutMs = Math.min(connectTimeoutMs, timeoutMs)
+    this.resolver = new NetworkResolver(network, resolveHost)
+    const open: Open = (options, secure) =>
+      this.open(options.host ?? '', Number(options.port), secure, options.connectSignal)
     this.http = new RoutedHttpAgent(open)
     this.https = new RoutedHttpsAgent(open)
   }
@@ -356,10 +388,45 @@ export class StreamConnection {
     return this.send(target, headers, signal, true, method)
   }
 
+  /** A plain TCP connection to `host` through the network, for Steam boost's HTTPS pass-through. */
+  connect(host: string, port: number, signal: AbortSignal): Promise<Socket> {
+    return this.open(host, port, null, signal)
+  }
+
+  private async open(
+    host: string,
+    port: number,
+    secure: ((socket: Socket) => Socket) | null,
+    // Given up on when its request is, not only when the stream closes: a request abandoned
+    // mid-connect (a stuck connection being replaced) shouldn't leave a handshake running.
+    signal?: AbortSignal
+  ): Promise<Socket> {
+    const iface = this.network()
+    if (!iface) throw new Error('The network is not connected')
+    const until = signal ? AbortSignal.any([this.lifetime.signal, signal]) : this.lifetime.signal
+    const resolve: ResolveHost = (name) => this.resolver.resolve(name)
+    try {
+      return await connectOnInterface(
+        iface,
+        host,
+        port,
+        secure,
+        this.connectTimeoutMs,
+        until,
+        resolve,
+        this.lastRoutes
+      )
+    } catch (error) {
+      if (!until.aborted) this.resolver.forget(host)
+      throw error
+    }
+  }
+
   /** Drops its sockets, in use or kept for reuse, so the next request opens a new one: they may
-   * be bound to an address the network no longer has, or have died while the computer slept.
-   * Unlike close, it stays usable. */
+   * be bound to an address the network no longer has, or have died while the computer slept. What
+   * DNS said goes too. Unlike close, it stays usable. */
   reconnect(): void {
+    this.resolver.clear()
     this.http.destroy()
     this.https.destroy()
   }
@@ -367,6 +434,7 @@ export class StreamConnection {
   /** Closes its sockets, and gives up on any still connecting. */
   close(): void {
     this.lifetime.abort()
+    this.resolver.clear()
     this.http.destroy()
     this.https.destroy()
   }
@@ -384,13 +452,14 @@ export class StreamConnection {
       const sentAt = Date.now()
       let answered = false
       let timedOut = false
+      const agent = secure ? this.https : this.http
       const options: ConnectOptions = {
         method,
         hostname: targetHost(target),
         port: target.port || undefined,
         path: `${target.pathname}${target.search}`,
         headers,
-        agent: secure ? this.https : this.http,
+        agent,
         connectSignal: signal
       }
       const req = (secure ? httpsRequest : httpRequest)(options, (res) => {
@@ -401,6 +470,8 @@ export class StreamConnection {
       const onAbort = (): void => void req.destroy(abortError())
       const timer = setTimeout(() => {
         timedOut = true
+        // Connected to, perhaps, but not answering: the next connection tries another address.
+        this.lastRoutes.failed(`${targetHost(target)}:${target.port || (secure ? 443 : 80)}`)
         req.destroy(new Error('Connection stalled: no response from server'))
       }, this.timeoutMs)
       const settle = (): void => {
@@ -412,7 +483,12 @@ export class StreamConnection {
         settle()
         // A kept-alive socket the server closed while it sat idle only fails once used, so the
         // request gets one more go on a new socket (the retry Node documents for `reusedSocket`).
-        if (retryStale && req.reusedSocket && !timedOut && !signal?.aborted) {
+        const stale = req.reusedSocket && !signal?.aborted
+        // A new one, not the next idle one: the agent hands out the one used last, so the others
+        // have sat there for longer, and whatever ended it (a router that restarted, a phone's
+        // network that forgets quiet connections) ended them too.
+        if (stale) closeIdle(agent)
+        if (retryStale && stale && !timedOut) {
           resolve(this.send(target, headers, signal, false, method))
         } else {
           reject(asConnectionError(error))
