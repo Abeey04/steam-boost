@@ -95,5 +95,8 @@ jobs:
         if: always()
         with:
           name: smoke-${{ matrix.mode }}
-          path: out/smoke
+          # Less the installers the update test downloads (about 110 MB each).
+          path: |
+            out/smoke
+            !out/smoke/**/*.exe
           if-no-files-found: ignore
