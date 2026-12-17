@@ -307,6 +307,11 @@ export class BoostController {
     this.deps.log(`advice: ${id} changed`)
   }
 
+  /** The computer has woken up: what the engine had under way went to sleep with the networks. */
+  wake(): void {
+    this.boost?.wake()
+  }
+
   /** Tells the window about a setting that nothing but what it shows goes by. */
   showAgain(): void {
     this.emit(true)
