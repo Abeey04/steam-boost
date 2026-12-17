@@ -4,8 +4,9 @@ import {
   api,
   errorMessage,
   useAction,
+  useAnnounced,
   useAppState,
-  useNetworkColors,
+  useSeenNetworks,
   useSpeedHistory,
   useStoredState
 } from './api'
@@ -102,10 +103,22 @@ function ExternalLink({
   )
 }
 
+/** Where things stand, said once each time that changes. The speed, chart and shares change every
+ * second, and nobody wants those read out every second. */
+function Announcer({ state }: { state: AppState }): React.JSX.Element {
+  const { title, detail } = phaseOf(state)
+  const said = useAnnounced(`${title}. ${detail}`)
+  return (
+    <div className="sr-only" role="status">
+      {said}
+    </div>
+  )
+}
+
 export function App(): React.JSX.Element {
   const state = useAppState()
   const samples = useSpeedHistory(state)
-  const { colorOf, rankOf } = useNetworkColors(state?.networks ?? [])
+  const seen = useSeenNetworks(state?.networks ?? [])
   const [unit, setUnit] = useStoredState<SpeedUnit>('speed-unit', 'MB/s', SPEED_UNITS)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -137,6 +150,7 @@ export function App(): React.JSX.Element {
 
   return (
     <div className="app">
+      <Announcer state={state} />
       {state.update && <UpdateBanner update={state.update} onError={showError} />}
       <header className="topbar">
         <Logo size={30} />
@@ -169,16 +183,9 @@ export function App(): React.JSX.Element {
 
       <main>
         {settingUp(state) ? (
-          <SetupGuide state={state} colorOf={colorOf} onError={showError} />
+          <SetupGuide state={state} colorOf={seen.colorOf} onError={showError} />
         ) : (
-          <Hero
-            state={state}
-            samples={samples}
-            colorOf={colorOf}
-            rankOf={rankOf}
-            unit={unit}
-            onUnit={setUnit}
-          />
+          <Hero state={state} samples={samples} seen={seen} unit={unit} onUnit={setUnit} />
         )}
         <AdviceList
           state={state}
@@ -188,7 +195,7 @@ export function App(): React.JSX.Element {
         <NetworkList
           networks={state.networks}
           running={state.settings.enabled && state.boost.state === 'on'}
-          colorOf={colorOf}
+          colorOf={seen.colorOf}
           unit={unit}
           editing={editing}
           onEdit={setEditing}

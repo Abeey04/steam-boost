@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   dayMonth,
+  formatShare,
   formatSize,
   nextMonthStart,
+  niceTop,
   ordinal,
   parseSize,
   parseSpeed,
@@ -60,6 +62,25 @@ test('a field shows what was typed into it, without zeros added', () => {
   assert.equal(formatSize(50 * GB), '50 GB')
   assert.equal(formatSize(2.5 * GB), '2.50 GB')
   assert.equal(formatSize(500 * MB), '500 MB')
+})
+
+test('the chart has a round top, a little above the fastest second, in either unit', () => {
+  const tops = (unit: 'MB/s' | 'Mbps', ...speeds: number[]): string[] =>
+    speeds.map((speed) => speedAmount(niceTop(parseSpeed(String(speed), unit)!, unit), unit))
+  assert.deepEqual(tops('MB/s', 0, 0.4, 2.4, 9.4, 9.8, 178, 960), [
+    '1',
+    '1',
+    '3',
+    '10',
+    '12',
+    '200',
+    '1200'
+  ])
+  assert.deepEqual(tops('Mbps', 0, 4, 78, 940), ['10', '10', '100', '1000'])
+})
+
+test("a share that rounds to nothing isn't shown as none", () => {
+  assert.deepEqual([0.748, 0.006, 0.002, 1].map(formatShare), ['75%', '1%', '<1%', '100%'])
 })
 
 test('a month starts again on its day, or on the last of a month too short to have it', () => {

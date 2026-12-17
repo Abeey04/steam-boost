@@ -8,6 +8,7 @@ export type {
   NetworkView,
   RestartResult,
   SettingsPatch,
+  SpeedSample,
   UpdateInfo
 } from '../shared/boost'
 export type { NetworkInterfaceKind as NetworkInterfaceKindLabel } from '../shared/network'

@@ -1,4 +1,4 @@
-import type { AppState, RestartResult } from './types'
+import type { AppState, NetworkView, RestartResult } from './types'
 
 // Numbers and states in words.
 
@@ -25,9 +25,24 @@ export function formatSpeed(bytesPerSec: number, unit: SpeedUnit): { value: stri
   return { value, unit }
 }
 
+/** A round top for a chart that shows speeds up to `bytesPerSec`, in `unit`: a little above the
+ * fastest, so the bands fill most of it. */
+export function niceTop(bytesPerSec: number, unit: SpeedUnit): number {
+  const least = unit === 'MB/s' ? 1 : 10
+  const amount = Math.max((bytesPerSec * 1.05) / PER_SECOND[unit], least)
+  const power = 10 ** Math.floor(Math.log10(amount))
+  const step = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8].find((each) => each * power >= amount) ?? 10
+  return step * power * PER_SECOND[unit]
+}
+
 export function speedText(bytesPerSec: number, unit: SpeedUnit): string {
   const { value, unit: shown } = formatSpeed(bytesPerSec, unit)
   return `${value} ${shown}`
+}
+
+/** A part of the whole: "75%". */
+export function formatShare(fraction: number): string {
+  return fraction < 0.005 ? '<1%' : `${Math.round(fraction * 100)}%`
 }
 
 export function formatBytes(bytes: number): string {
@@ -130,6 +145,24 @@ export function secondsAgo(time: number, now = Date.now()): string {
   if (seconds < 60) return `${seconds} s ago`
   const minutes = Math.round(seconds / 60)
   return minutes < 60 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`
+}
+
+/** What a network is doing, in a word or two. `tone` says how it's shown; unset: plainly. */
+export function activityOf(
+  network: NetworkView,
+  unit: SpeedUnit,
+  /** The boost is on and listening: with it off, nothing is carried. */
+  running: boolean
+): { text: string; tone?: 'live' | 'warn' | 'muted' } {
+  if (network.role === 'off') return { text: 'Off' }
+  if (network.role === 'no-route') return { text: 'No internet', tone: 'muted' }
+  if (network.role === 'capped') return { text: 'Cap reached', tone: 'warn' }
+  if (!running) return { text: 'Idle', tone: 'muted' }
+  if (network.resting) return { text: 'Retrying', tone: 'warn' }
+  if (network.speedBytesPerSec > 0) {
+    return { text: speedText(network.speedBytesPerSec, unit), tone: 'live' }
+  }
+  return { text: 'Ready', tone: 'muted' }
 }
 
 export type Phase =

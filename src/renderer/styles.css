@@ -92,8 +92,10 @@ h2 {
   padding: 16px 16px 20px;
 }
 
+/* No wider than the window, whatever is in it: what's long is cut short or wraps. */
 main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -244,25 +246,23 @@ main {
 }
 
 /* Each connection's marks (chart band, swatch, icon, cap meter) are drawn in --c, which its
-   element sets to the connection's colour (useNetworkColors in api.ts). */
+   element sets to the connection's colour (useSeenNetworks in api.ts). */
 
 /* Hero: where things stand, the speed, the last minute, the shares */
 
+/* The dot, what's happening and what the boost adds, on one line; what there is to say about it
+   has the next to itself, so nothing moves as the gain comes and goes. */
 .hero-status {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.hero-text {
-  flex: 1;
-  min-width: 0;
+  display: grid;
+  grid-template-columns: 10px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 10px;
 }
 
 /* What the other connections carry on top of the fastest one. */
 .gain {
-  flex: none;
-  max-width: 55%;
+  justify-self: end;
+  max-width: 100%;
   overflow: hidden;
   padding: 2px 10px;
   border-radius: 999px;
@@ -276,10 +276,8 @@ main {
 }
 
 .dot {
-  flex: none;
   width: 10px;
   height: 10px;
-  margin-top: 6px;
   border-radius: 50%;
   background: var(--text-3);
 }
@@ -311,8 +309,9 @@ main {
 
 .hero-title {
   font-size: 15.5px;
+  font-stretch: normal;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 24px;
 }
 
 /* The game Steam is downloading, with its art from Steam's library. */
@@ -338,8 +337,8 @@ main {
 
 .game-main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
-  min-width: 0;
 }
 
 .game-head {
@@ -385,6 +384,7 @@ main {
 }
 
 .hero-detail {
+  grid-column: 2 / -1;
   color: var(--text-2);
   font-size: 13px;
 }
@@ -419,22 +419,22 @@ main {
   color: var(--text-3);
 }
 
+/* The scale's top, over the line it's the top of. */
 .chart {
   position: relative;
-  height: 128px;
-  margin-top: 4px;
+  padding-top: 18px;
 }
 
 .chart svg {
   display: block;
   width: 100%;
-  height: 100%;
+  height: 112px;
 }
 
 .chart-scale {
   position: absolute;
   top: 0;
-  right: 2px;
+  right: 0;
   color: var(--text-3);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -478,27 +478,47 @@ main {
   transition: flex-grow 0.6s ease;
 }
 
+/* A line each, in the order of the chart's bands: nothing moves as the numbers change. */
 .legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin-top: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin: 10px 0 0;
+  padding: 0;
   font-size: 12.5px;
+  list-style: none;
 }
 
 .legend-item {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 
-.legend-speed {
+.legend-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legend-speed,
+.legend-share {
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* As wide as "100%", so the speeds stay in line. */
+.legend-share {
+  min-width: 34px;
 }
 
 .legend-empty {
+  margin-top: 10px;
   color: var(--text-3);
+  font-size: 12.5px;
 }
 
 .swatch {
@@ -1202,21 +1222,6 @@ main {
   gap: 8px 12px;
 }
 
-/* Zoomed in, or in a window made narrow: the label goes over its field. */
-@media (max-width: 340px) {
-  .field {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .field-label {
-    line-height: inherit;
-  }
-
-  .field-line {
-    grid-column: 1;
-  }
-}
-
 /* Settings */
 
 .settings summary {
@@ -1351,5 +1356,88 @@ main {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* Zoomed in to twice the size: what sits side by side goes one under the other, and what only
+   decorates goes. */
+@media (max-width: 340px) {
+  .app {
+    padding: 12px 10px 16px;
+  }
+
+  .card:not(.advice) {
+    padding: 12px;
+  }
+
+  .brand-sub,
+  .game-art {
+    display: none;
+  }
+
+  .gain {
+    grid-column: 2 / -1;
+    grid-row: 3;
+    justify-self: start;
+    margin-top: 4px;
+  }
+
+  .game {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .legend-item {
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+
+  .legend-name {
+    flex-basis: calc(100% - 17px);
+  }
+
+  .legend-speed {
+    margin-left: 17px;
+  }
+
+  .network {
+    grid-template-columns: 24px minmax(0, 1fr);
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .network-list,
+  .others {
+    margin-right: -12px;
+    margin-left: -12px;
+  }
+
+  .net-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+  }
+
+  .net-side {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    grid-column: 2;
+    margin-top: 4px;
+  }
+
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field-label {
+    line-height: inherit;
+  }
+
+  .field-line {
+    grid-column: 1;
+  }
+
+  .setting {
+    flex-wrap: wrap;
   }
 }

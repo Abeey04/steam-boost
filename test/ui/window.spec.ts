@@ -28,7 +28,8 @@ const SCENARIOS = [
 async function open(
   page: Page,
   scenario: string,
-  scheme: 'light' | 'dark' = 'light'
+  scheme: 'light' | 'dark' = 'light',
+  seconds = 60
 ): Promise<string[]> {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -40,7 +41,7 @@ async function open(
   await page.clock.install({ time: new Date('2026-10-29T12:00:00Z') })
   await page.clock.pauseAt(new Date('2026-10-29T12:00:01Z'))
   await page.goto(`/window?scenario=${scenario}`)
-  await page.clock.runFor(60_000)
+  await page.clock.runFor(seconds * 1000)
   await page.evaluate('document.fonts.ready')
   expect(await page.evaluate('document.documentElement.scrollWidth')).toBeLessThanOrEqual(480)
   return errors
@@ -135,6 +136,38 @@ test('a connection takes a name of its own, and gives it back', async ({ page })
   await page.getByRole('button', { name: 'Reset name' }).click()
   await settle(page)
   await expect(page.getByRole('button', { name: 'Rename Wi-Fi' })).toBeVisible()
+})
+
+test('a window that has just opened shows the last minute', async ({ page }) => {
+  await open(page, 'boosting', 'light', 1)
+  for (const line of await page.locator('.chart-edge').all()) {
+    const points = (await line.getAttribute('d'))!.slice(1).split('L')
+    expect(points.length).toBeGreaterThanOrEqual(59)
+    expect(Number(points[0].split(',')[0])).toBeLessThan(15)
+    expect(points.at(-1)).toMatch(/^600\.0,/)
+  }
+})
+
+test('a connection switched off keeps its name in the legend, and no share', async ({ page }) => {
+  await open(page, 'boosting')
+  const legend = page.locator('.legend li')
+  await expect(legend).toHaveText([
+    /^Phone \(USB tethering\)2\.\d\d MB\/s2\d%$/,
+    /^Wi-Fi6\.\d\d MB\/s7\d%$/
+  ])
+  await page.getByRole('switch', { name: 'Use Phone' }).click()
+  await settle(page)
+  await expect(legend).toHaveText([/^Phone \(USB tethering\)Off$/, /^Wi-Fi\d\.\d\d MB\/s$/])
+  await expect(page.getByText('on top of Wi-Fi')).toHaveCount(0)
+  // A minute on, it has left the chart too.
+  await settle(page, 60_000)
+  await expect(legend).toHaveText([/^Wi-Fi\d\.\d\d MB\/s$/])
+})
+
+test("one that's unplugged is still named while the chart shows it", async ({ page }) => {
+  await open(page, 'unplugged')
+  await expect(page.locator('.legend li').first()).toHaveText('Phone (USB tethering)Disconnected')
+  await expect(page.locator('.chart-edge')).toHaveCount(2)
 })
 
 test('one piece of advice is open at a time, and one put away stays away', async ({ page }) => {

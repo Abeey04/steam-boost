@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AppState, NetworkView, SteamBoostApi } from '../shared/boost'
+import {
+  HISTORY_SECONDS,
+  type AppState,
+  type NetworkView,
+  type SpeedSample,
+  type SteamBoostApi
+} from '../shared/boost'
 
 // The window's side of things: the state as the main process sends it, and running its actions.
 
@@ -60,41 +66,55 @@ export function useAction(onError: (message: string) => void): {
   return { busy, run }
 }
 
-export interface Sample {
-  time: number
-  /** Bytes a second, by network id. */
-  speeds: Record<string, number>
-}
+/** `samples` from the minute up to `now`. By the time, not by how many there are: a window that was
+ * minimised for a while, or a computer that slept, has a gap in them. */
+const lastMinute = (samples: readonly SpeedSample[], now: number): SpeedSample[] =>
+  samples.filter(({ time }) => time <= now && time > now - HISTORY_SECONDS * 1000)
 
-export const HISTORY_SECONDS = 60
-
-/** Each network's speed, once a second, for the last minute: the chart's data. Sampled here on a
- * clock of its own, since the main process only sends what changed. */
-export function useSpeedHistory(state: AppState | null): Sample[] {
+/** Each network's speed, once a second, for the last minute: the chart's data. It starts from what
+ * the main process kept while there was no window, and goes on here on a clock of its own, since
+ * the main process only sends what changed. */
+export function useSpeedHistory(state: AppState | null): SpeedSample[] {
   const latest = useRef(state)
   latest.current = state
-  const [samples, setSamples] = useState<Sample[]>([])
+  const [samples, setSamples] = useState<SpeedSample[]>([])
   useEffect(() => {
+    let alive = true
+    const catchUp = async (): Promise<void> => {
+      const kept = await api()
+        .getHistory()
+        .catch(() => [])
+      const until = kept.at(-1)?.time ?? Number.NEGATIVE_INFINITY
+      if (alive) setSamples((taken) => [...kept, ...taken.filter(({ time }) => time > until)])
+    }
+    // Chromium slows the timers of a window that's minimised: what it missed is there to ask for.
+    const shown = (): void => void (document.visibilityState === 'visible' && catchUp())
+    void catchUp()
+    document.addEventListener('visibilitychange', shown)
     const timer = setInterval(() => {
       const current = latest.current
       if (!current) return
-      const speeds: Record<string, number> = {}
-      for (const network of current.networks) {
-        if (network.speedBytesPerSec > 0) speeds[network.id] = network.speedBytesPerSec
-      }
-      setSamples((previous) => [
-        ...previous.slice(-(HISTORY_SECONDS - 1)),
-        { time: Date.now(), speeds }
-      ])
+      const time = Date.now()
+      const speeds = Object.fromEntries(
+        current.networks.map(({ id, speedBytesPerSec }) => [id, speedBytesPerSec])
+      )
+      setSamples((previous) => [...lastMinute(previous, time), { time, speeds }])
     }, 1000)
-    return () => clearInterval(timer)
+    return () => {
+      alive = false
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', shown)
+    }
   }, [])
   return samples
 }
 
 /** Each network's average over the last `seconds` of samples, a second without it counting as
- * nothing: steadier than one second's speeds, for shares and the gain. */
-export function averageSpeeds(samples: readonly Sample[], seconds: number): Record<string, number> {
+ * nothing: steadier than one second's speeds, for the gain and the time left. */
+export function averageSpeeds(
+  samples: readonly SpeedSample[],
+  seconds: number
+): Record<string, number> {
   const recent = samples.slice(-seconds)
   const sums: Record<string, number> = {}
   for (const sample of recent) {
@@ -114,28 +134,49 @@ const KIND_COLORS: Partial<Record<NetworkView['kind'], string>> = {
 /** For a second network of a kind, and kinds without a colour of their own (styles.css). */
 const EXTRA_COLORS = ['var(--teal)', 'var(--pink)', 'var(--gold)']
 
-/** A colour per network that stays put for the session: its kind's, unless a network seen
- * earlier has that one, and then the first spare. */
-export function useNetworkColors(networks: NetworkView[]): {
+/** What the window has seen of each connection: the last minute's chart still shows one that has
+ * gone, under the colour and the name it had. */
+export interface SeenNetworks {
+  /** A colour that stays put for the session: its kind's, unless a network seen earlier has that
+   * one, and then the first spare. */
   colorOf: (id: string) => string
   /** The order they were first seen in, for anything that should keep it (the chart's bands). */
   rankOf: (id: string) => number
-} {
-  const assigned = useRef(new Map<string, string>())
-  for (const network of networks) {
-    if (assigned.current.has(network.id)) continue
-    const taken = new Set(assigned.current.values())
+  /** Its own id when the window never saw it: unplugged just before it opened. On Windows that's
+   * the adapter's name. */
+  labelOf: (id: string) => string
+}
+
+export function useSeenNetworks(networks: readonly NetworkView[]): SeenNetworks {
+  const seen = useRef(new Map<string, { color: string; label: string }>())
+  const [lookUp] = useState<SeenNetworks>(() => {
+    const find = (id: string): { color: string; label: string } => {
+      const known = seen.current.get(id)
+      if (known) return known
+      const made = { color: spareColor(seen.current), label: id }
+      seen.current.set(id, made)
+      return made
+    }
+    return {
+      colorOf: (id) => find(id).color,
+      rankOf: (id) => [...seen.current.keys()].indexOf(id),
+      labelOf: (id) => find(id).label
+    }
+  })
+  for (const { id, label, kind, virtual } of networks) {
     // A WSL switch says it's Ethernet: the colour stays the real Ethernet's.
-    const own = network.virtual ? undefined : KIND_COLORS[network.kind]
-    const free = [own, ...EXTRA_COLORS].find((color) => color !== undefined && !taken.has(color))
-    assigned.current.set(
-      network.id,
-      free ?? EXTRA_COLORS[assigned.current.size % EXTRA_COLORS.length]
-    )
+    const own = virtual ? undefined : KIND_COLORS[kind]
+    const color = seen.current.get(id)?.color ?? spareColor(seen.current, own)
+    seen.current.set(id, { color, label })
   }
-  const colorOf = useCallback((id: string) => assigned.current.get(id) ?? EXTRA_COLORS[0], [])
-  const rankOf = useCallback((id: string) => [...assigned.current.keys()].indexOf(id), [])
-  return { colorOf, rankOf }
+  return lookUp
+}
+
+/** `own`, or the first spare when another network has it. */
+function spareColor(seen: ReadonlyMap<string, { color: string }>, own?: string): string {
+  const taken = new Set([...seen.values()].map(({ color }) => color))
+  const free = [own, ...EXTRA_COLORS].find((color) => color !== undefined && !taken.has(color))
+  return free ?? EXTRA_COLORS[seen.size % EXTRA_COLORS.length]
 }
 
 /** Each game's art, asked for once per window. */
@@ -163,6 +204,21 @@ export function useGameArt(appId: number | null): string | null {
     }
   }, [appId])
   return art && art.appId === appId ? art.url : null
+}
+
+/** `text` for a screen reader to say each time it changes, for as long as that takes: what's on
+ * screen says it to everyone else. Nothing at first, since it reads the window then anyway. */
+export function useAnnounced(text: string): string {
+  const [said, setSaid] = useState('')
+  const last = useRef(text)
+  useEffect(() => {
+    if (text === last.current) return
+    last.current = text
+    setSaid(text)
+    const timer = setTimeout(() => setSaid(''), 5000)
+    return () => clearTimeout(timer)
+  }, [text])
+  return said
 }
 
 /** Sets --c, the colour styles.css draws a connection's marks in, on an element. */

@@ -229,7 +229,7 @@ export function SetupGuide({
 
   return (
     <section className="card guide">
-      <div className="guide-head" aria-live="polite" aria-atomic="true">
+      <div className="guide-head">
         {view.eyebrow && <div className="eyebrow">{view.eyebrow}</div>}
         <h2 className={`guide-title${view.icon === 'alert' ? ' bad' : ''}`}>
           {view.icon === 'spin' && <SpinnerIcon size={16} />}

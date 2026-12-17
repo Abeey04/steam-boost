@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react'
 import { api, colorStyle, useAction } from '../api'
 import {
+  activityOf,
   dayMonth,
   formatBytes,
   formatSize,
   nextMonthStart,
   speedAmount,
-  speedText,
   type SpeedUnit
 } from '../format'
 import { ChevronIcon, KindIcon } from '../icons'
@@ -20,24 +20,6 @@ export interface Editing {
   editor: 'limits' | 'name'
   /** Of its limits, the cap to start at; unset: the daily one. */
   at?: 'month'
-}
-
-/** What a network is doing, in a word or two. */
-function activity(
-  network: NetworkView,
-  unit: SpeedUnit,
-  running: boolean
-): { text: string; tone?: string } {
-  if (network.role === 'off') return { text: 'Off' }
-  if (network.role === 'no-route') return { text: 'No internet', tone: 'muted' }
-  if (network.role === 'capped') return { text: 'Cap reached', tone: 'warn' }
-  // With the boost off (or not listening), nothing is carried.
-  if (!running) return { text: 'Idle', tone: 'muted' }
-  if (network.resting) return { text: 'Retrying', tone: 'warn' }
-  if (network.speedBytesPerSec > 0) {
-    return { text: speedText(network.speedBytesPerSec, unit), tone: 'live' }
-  }
-  return { text: 'Ready', tone: 'muted' }
 }
 
 /** What a capped connection waits for. */
@@ -93,7 +75,7 @@ function NetworkRow({
   onToggle: (enabled: boolean) => void
 }): React.JSX.Element {
   const { id, label, dailyCapBytes, monthlyCapBytes, limitBytesPerSec } = network
-  const { text, tone } = activity(network, unit, running)
+  const { text, tone } = activityOf(network, unit, running)
   const limited = dailyCapBytes !== null || monthlyCapBytes !== null || limitBytesPerSec !== null
   const open = editing?.editor ?? null
   const buttons = { limits: useRef<HTMLButtonElement>(null), name: useRef<HTMLButtonElement>(null) }
