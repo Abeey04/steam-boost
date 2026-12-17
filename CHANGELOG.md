@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.3
+
+Fixes, some of them for people Steam Boost didn't work for at all.
+
+- Steam Boost works when a network adapter's name isn't in Latin letters, as on a Windows in
+  Chinese, Japanese, Korean, Russian or Polish. Until now, every piece over such an adapter failed.
+- A download carries on within a few seconds of the PC waking up. It used to take most of a minute.
+- When a connection answers with something that isn't the game (a hotel's sign-in page, a phone
+  that has run out of data, a refusal), the piece is fetched over another connection, rather than
+  the wrong answer going to Steam.
+- A connection that's switched off, or has reached its daily cap, stops carrying Steam's HTTPS
+  connections too.
+- A short drop rests a connection for a few seconds, not half a minute. With a single connection,
+  coming back after a pause no longer fails a piece.
+- Phones, docks and VPNs are told apart in more languages. A USB Ethernet dock isn't called a phone
+  any more, and more VPNs stay off unless switched on (ExpressVPN, Windscribe and Private Internet
+  Access among them).
+- A web page can no longer read Steam Boost's status page.
+- The installer is 9 MB smaller, and uninstalling also removes the copy of the installer that the
+  updater keeps (about 115 MB).
+- In the command-line tool, a mistyped option is refused. A misspelt `--caps` used to mean no cap.
+- Before a release is published, it's now tried on a clean Windows machine: installed, updated
+  from the version before it, and uninstalled.
+
 ## 0.2.2
 
 The rest of 0.2: the game and the time saved, an installer for each kind of PC, and updates from

@@ -5,6 +5,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { format, resolveConfig } from 'prettier'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const REPO = 'https://github.com/Abeey04/steam-boost'
@@ -199,10 +200,10 @@ const TEMPLATE = `<!doctype html>
 `
 
 mkdirSync(resolve(root, 'docs/changelog'), { recursive: true })
-writeFileSync(
-  resolve(root, 'docs/changelog/index.html'),
-  TEMPLATE.replace('%%BODY%%', body(releases))
-)
+// Formatted as Prettier has the rest of the project, so the checks take it as it is.
+const target = resolve(root, 'docs/changelog/index.html')
+const html = TEMPLATE.replace('%%BODY%%', body(releases))
+writeFileSync(target, await format(html, { ...(await resolveConfig(target)), filepath: target }))
 console.log(
   `Wrote docs/changelog/index.html: ${releases.length} releases, newest ${releases[0].version}.`
 )
