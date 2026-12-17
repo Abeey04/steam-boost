@@ -21,7 +21,7 @@ import { adviceFor, isPluggedIn, type LostWifi } from './advice'
 import { listenAddress, LOOPBACK } from './listenAddress'
 import { readConnectionDetails, type ConnectionDetails } from './network/details'
 import { friendlyNames, isTether } from './network/names'
-import { keepsOneConnection } from './network/windowsPolicy'
+import { keepBothConnections, keepsOneConnection, putBehindOthers } from './network/windowsPolicy'
 import {
   findCacheSightings,
   findSteamDir,
@@ -88,6 +88,10 @@ export interface BoostControllerDeps {
   platform?: NodeJS.Platform
   /** Whether Windows keeps only one connection; null elsewhere. */
   keepsOneConnection?: () => Promise<boolean | null>
+  /** The two changes advice can make, behind the administrator prompt (network/windowsPolicy.ts).
+   * Each rejects with a sentence to show when it didn't take. */
+  keepBothConnections?: () => Promise<void>
+  putBehindOthers?: (index: number) => Promise<void>
   steamRunning?: () => Promise<boolean | null>
   steamDir?: () => Promise<string | null>
   readHosts?: () => Promise<string>
@@ -269,6 +273,38 @@ export class BoostController {
    * computer that slept has a gap in them, and one whose clock was set back has some ahead of it. */
   history(now = Date.now()): SpeedSample[] {
     return this.samples.filter(({ time }) => time <= now && time > now - HISTORY_SECONDS * 1000)
+  }
+
+  /** Puts right what advice `id` is about, behind the administrator prompt, then looks again: the
+   * advice goes once it's so, not before. Rejects with a sentence to show when it couldn't, a
+   * prompt that was declined included, as setUp does. Advice that has gone meanwhile: nothing to
+   * do. */
+  async fixAdvice(id: string): Promise<void> {
+    const advice = this.current.advice.find((one) => one.id === id)
+    if (!advice) return
+    if (!advice.fixable) throw new Error("That can't be changed from Steam Boost.")
+    this.deps.log(`advice: changing what ${id} is about`)
+    try {
+      if (advice.kind === 'windows-drops-wifi') {
+        await (this.deps.keepBothConnections ?? (() => keepBothConnections(true)))()
+      } else if (advice.kind === 'metered-is-default') {
+        const { networkId } = advice
+        const index = this.deps.networks()?.find((iface) => iface.id === networkId)?.index
+        if (index === undefined) throw new Error('That connection has gone.')
+        await (this.deps.putBehindOthers ?? ((at: number) => putBehindOthers(at, true)))(index)
+      }
+    } catch (error) {
+      this.deps.log(`advice: ${id} wasn't changed: ${String(error)}`)
+      throw error instanceof Error ? error : new Error(String(error))
+    } finally {
+      await Promise.all([this.refreshPolicy(), this.refreshRoutes()])
+      this.emit(true)
+    }
+    if (this.current.advice.some((one) => one.id === id)) {
+      this.deps.log(`advice: ${id} was changed, and still holds`)
+      throw new Error('That was changed, but Windows still does it.')
+    }
+    this.deps.log(`advice: ${id} changed`)
   }
 
   /** Tells the window about a setting that nothing but what it shows goes by. */

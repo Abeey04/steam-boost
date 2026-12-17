@@ -205,7 +205,9 @@ function registerIpc(store: SettingsStore, boost: BoostController): void {
     await store.set(withDismissed(store.current, id))
     boost.showAgain()
   })
-  ipcMain.handle(IPC.fixAdvice, () => undefined)
+  ipcMain.handle(IPC.fixAdvice, async (_event, id: unknown) => {
+    if (typeof id === 'string' && id) await boost.fixAdvice(id)
+  })
   ipcMain.handle(IPC.retry, () => boost.apply(true))
   ipcMain.handle(IPC.setUp, () => boost.setUp())
   ipcMain.handle(IPC.tearDown, () => boost.tearDown())

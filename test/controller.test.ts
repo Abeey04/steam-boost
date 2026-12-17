@@ -48,6 +48,8 @@ function controllerWith(
     log: () => undefined,
     defaultRoutes: async () => null,
     keepsOneConnection: async () => null,
+    keepBothConnections: async () => assert.fail('no administrator changes here'),
+    putBehindOthers: async () => assert.fail('no administrator changes here'),
     connectionDetails: async () => new Map(),
     steamRunning: async () => false,
     steamDir: async () => null,
@@ -495,5 +497,63 @@ test("Steam's own log tells when it downloads past the boost", async (t) => {
     await controller.stop()
     await cdn.close()
     rmSync(steamDir, { recursive: true, force: true })
+  }
+})
+
+test('what advice is about is changed behind the administrator prompt, and looked at again', async () => {
+  const wifi: NetworkInterfaceInfo = { ...loopbackNetwork('Wi-Fi', '127.0.0.4'), kind: 'wifi' }
+  const usb: NetworkInterfaceInfo = { ...phone, index: 17 }
+  let keepsOne = true
+  let main = usb.id
+  let prompt: 'yes' | 'no' | 'nothing changes' = 'no'
+  const asked: string[] = []
+  const declined =
+    "Windows' setting wasn't changed: the administrator prompt was declined or failed."
+  const controller = controllerWith({
+    settings: () => ({ ...DEFAULT_SETTINGS, enabled: false }),
+    networks: () => [wifi, usb, fibre],
+    connectionDetails: async () =>
+      new Map([
+        ['fibre', details({ metered: false })],
+        ['Wi-Fi', details({ metered: false })]
+      ]),
+    keepsOneConnection: async () => keepsOne,
+    defaultRoutes: async () => ({ routed: new Set(['Wi-Fi', usb.id, 'fibre']), main }),
+    keepBothConnections: async () => {
+      asked.push('keep both')
+      if (prompt === 'no') throw new Error(declined)
+      if (prompt === 'yes') keepsOne = false
+    },
+    putBehindOthers: async (index) => {
+      asked.push(`put ${index} behind`)
+      if (prompt === 'no') throw new Error(declined)
+      if (prompt === 'yes') main = 'fibre'
+    }
+  })
+  await controller.start()
+  try {
+    await settle()
+    const fixable = (): string[] =>
+      controller.current.advice.filter((advice) => advice.fixable).map((advice) => advice.id)
+    assert.deepEqual(fixable(), ['metered-is-default:phone', 'windows-drops-wifi'])
+
+    // Declined: said in a sentence, as for the hosts file, and the advice stays.
+    await assert.rejects(controller.fixAdvice('windows-drops-wifi'), { message: declined })
+    prompt = 'nothing changes'
+    await assert.rejects(controller.fixAdvice('windows-drops-wifi'), /still does it/)
+    assert.deepEqual(fixable(), ['metered-is-default:phone', 'windows-drops-wifi'])
+
+    prompt = 'yes'
+    await controller.fixAdvice('windows-drops-wifi')
+    await controller.fixAdvice('metered-is-default:phone')
+    assert.deepEqual(fixable(), [])
+    assert.deepEqual(asked, ['keep both', 'keep both', 'keep both', 'put 17 behind'])
+
+    // Gone already, or never fixable here: nothing is run.
+    await controller.fixAdvice('windows-drops-wifi')
+    await assert.rejects(controller.fixAdvice('metered-no-cap:phone'), /can't be changed/)
+    assert.equal(asked.length, 4)
+  } finally {
+    await controller.stop()
   }
 })
