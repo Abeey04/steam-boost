@@ -197,6 +197,8 @@ export function NetworkList({
 }): React.JSX.Element {
   const { busy, run } = useAction(onError)
   const active = networks.filter((network) => network.role === 'active').length
+  // In use while something's carried; until then, before setup say, ready.
+  const moving = running && networks.some((network) => network.speedBytesPerSec > 0)
   // Virtual machines', containers' and VPNs' adapters go in a fold of their own, off unless
   // switched on: most people never need them, and a VPN would only slow Steam down.
   const plugged = networks.filter((network) => !network.virtual)
@@ -228,7 +230,7 @@ export function NetworkList({
       <header className="card-head">
         <h2>Connections</h2>
         <span className="muted">
-          {active} {running ? 'in use' : 'ready'}
+          {active} {moving ? 'in use' : 'ready'}
         </span>
       </header>
       {networks.length === 0 ? (
