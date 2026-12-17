@@ -7,58 +7,26 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { NetworkInterfaceInfo } from '../src/shared/network'
-import {
-  LOOP_HEADER,
-  STATUS_PATH,
-  SteamBoost,
-  type SteamBoostOptions
-} from '../src/main/steam/steamBoost'
+import { LOOP_HEADER, STATUS_PATH } from '../src/main/steam/steamBoost'
 import { STEAM_USER_AGENT } from '../src/main/steam/steamHosts'
 import {
   CDN_HOST,
+  FIBRE,
   MB,
-  loopbackNetwork,
+  PHONE,
+  fibre,
+  mbps,
+  phone,
   runSteamClient,
+  startBoost,
   startMockCdn,
   steamGet,
-  type Link,
-  type MockCdn
+  type Link
 } from './fixtures'
 
 // Steam boost end to end, on this computer: a mock content server that holds each loopback
 // address to its own speed stands in for two internet connections, and a client that downloads
 // the way Steam does through a LAN cache stands in for Steam.
-
-const fibre = loopbackNetwork('fibre', '127.0.0.2')
-const phone = loopbackNetwork('phone', '127.0.0.3')
-const FIBRE: Link = { bytesPerSec: 6 * MB, latencyMs: 20 }
-const PHONE: Link = { bytesPerSec: 2 * MB, latencyMs: 60 }
-
-async function startBoost(
-  cdn: MockCdn,
-  networks: () => NetworkInterfaceInfo[],
-  options: Partial<SteamBoostOptions> = {}
-): Promise<{ boost: SteamBoost; port: number; tlsPort: number | null }> {
-  const boost = new SteamBoost({
-    address: '127.0.0.1',
-    httpPort: 0,
-    tlsPort: null,
-    networks,
-    upstreamHttpPort: cdn.port,
-    upstreamTlsPort: cdn.tlsPort ?? undefined,
-    resolveHost: async () => [{ address: '127.0.0.1', family: 4 }],
-    stallTimeoutMs: 1500,
-    ...options
-  })
-  await boost.start()
-  const { http, tls } = boost.listening()
-  const portOf = (where: string | null): number | null =>
-    where ? Number(where.split(':').pop()) : null
-  return { boost, port: portOf(http)!, tlsPort: portOf(tls) }
-}
-
-const mbps = (bytesPerSec: number): string => `${(bytesPerSec / MB).toFixed(2)} MB/s`
 
 test('two networks carry Steam about as fast as both together, every chunk intact', async (t) => {
   const cdn = await startMockCdn({ links: { '127.0.0.2': FIBRE, '127.0.0.3': PHONE } })
@@ -235,7 +203,7 @@ test('only a request it forwards counts as Steam using the boost', async () => {
   try {
     // A prefill tool's heartbeat, `steam-boost-cli check` reading the status, a refused request.
     await steamGet(port, '/lancache-heartbeat')
-    assert.equal((await steamGet(port, STATUS_PATH)).status, 200)
+    assert.equal((await steamGet(port, STATUS_PATH, { host: '127.0.0.1' })).status, 200)
     await steamGet(port, '/', { host: 'example.com', headers: { 'User-Agent': 'Mozilla/5.0' } })
     assert.equal(boost.stats().lastRequestAt, null)
     const before = Date.now()
