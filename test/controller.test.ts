@@ -515,6 +515,8 @@ test('what advice is about is changed behind the administrator prompt, and looke
   const declined =
     "Windows' setting wasn't changed: the administrator prompt was declined or failed."
   const controller = controllerWith({
+    // The fixes are Windows' own, wherever the tests run.
+    platform: 'win32',
     settings: () => ({ ...DEFAULT_SETTINGS, enabled: false }),
     networks: () => [wifi, usb, fibre],
     connectionDetails: async () =>
