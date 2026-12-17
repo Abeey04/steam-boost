@@ -2,7 +2,7 @@
 // Anmol Kapil. See LICENSE.
 
 import { execFile } from 'node:child_process'
-import { networkInterfaces } from 'node:os'
+import { networkInterfaces, type NetworkInterfaceInfo as OsAddress } from 'node:os'
 import { promisify } from 'node:util'
 import type {
   NetworkAddress,
@@ -10,16 +10,11 @@ import type {
   NetworkInterfaceKind
 } from '../../shared/network'
 import { testInterfaces } from '../testSeams'
-import { isVirtual } from './names'
+import { classifyAdapter, isSharedSwitch, isVirtual } from './names'
+import { windowsAdapters, type WindowsAdapter } from './windowsAdapters'
 
 const execFileAsync = promisify(execFile)
 const DISCOVERY_TIMEOUT_MS = 5000
-
-interface WindowsAdapter {
-  Name: string
-  InterfaceDescription: string
-  NdisPhysicalMedium: number
-}
 
 /**
  * macOS device names (en0, en1, ...) don't say what they are. `networksetup`
@@ -63,46 +58,6 @@ function classifyLinuxDevice(device: string): NetworkInterfaceKind {
   return 'other'
 }
 
-function classifyInterface(hardwarePortName: string): NetworkInterfaceKind {
-  const name = hardwarePortName.toLowerCase()
-  if (/wi-?fi|wireless|wlan|802\.11|airport/.test(name)) return 'wifi'
-  if (/rndis|remote ndis|tether|apple mobile device/.test(name)) return 'usb'
-  if (name.includes('iphone') || name.includes('ipad') || name.includes('usb')) return 'usb'
-  if (name.includes('bridge')) return 'bridge'
-  if (name.includes('ethernet') || name.includes('lan')) return 'ethernet'
-  return 'other'
-}
-
-/** Adapter aliases ("Wi-Fi", "Ethernet 2") match Node's interface names, and are what Windows shows
- * people; the description ("Intel(R) Wi-Fi 6 AX201 160MHz") and physical medium only tell what kind
- * of network a renamed or localized adapter is. */
-async function getWindowsAdapters(): Promise<Map<string, WindowsAdapter>> {
-  if (process.platform !== 'win32') return new Map()
-  try {
-    const { stdout } = await execFileAsync(
-      'powershell.exe',
-      [
-        '-NoLogo',
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-NetAdapter -ErrorAction Stop | Select-Object Name, InterfaceDescription, NdisPhysicalMedium | ConvertTo-Json -Compress'
-      ],
-      { windowsHide: true, timeout: DISCOVERY_TIMEOUT_MS, encoding: 'utf8' }
-    )
-    const parsed = JSON.parse(stdout.trim().replace(/^\uFEFF/, ''))
-    const adapters: WindowsAdapter[] = Array.isArray(parsed) ? parsed : parsed ? [parsed] : []
-    return new Map(
-      adapters
-        .filter((adapter) => typeof adapter.Name === 'string')
-        .map((adapter) => [adapter.Name, adapter])
-    )
-  } catch {
-    // Restricted PowerShell or unavailable metadata must not prevent downloads.
-    return new Map()
-  }
-}
-
 /** Computes the CIDR subnet (e.g. "192.168.1.0/24") from an IPv4 address and netmask. */
 export function ipv4Subnet(address: string, netmask: string): string | null {
   const ipParts = address.split('.').map(Number)
@@ -123,12 +78,43 @@ export function ipv4Subnet(address: string, netmask: string): string | null {
   return `${subnetParts.join('.')}/${maskBits}`
 }
 
+/** The addresses a connection can be made from: not loopback's, nor the made-up ones an adapter has
+ * until a network gives it one. */
+function usableAddresses(addresses: readonly OsAddress[]): NetworkAddress[] {
+  return addresses
+    .filter(
+      (addr) =>
+        !addr.internal &&
+        (addr.family === 'IPv4' || addr.family === 'IPv6') &&
+        !addr.address.startsWith('169.254.') &&
+        !addr.address.toLowerCase().startsWith('fe80:')
+    )
+    .map((addr) => ({
+      address: addr.address,
+      family: addr.family === 'IPv6' ? 6 : 4,
+      netmask: addr.netmask,
+      subnet:
+        addr.family === 'IPv4' && addr.netmask
+          ? (ipv4Subnet(addr.address, addr.netmask) ?? undefined)
+          : undefined
+    }))
+}
+
 /** What the OS calls each device, looked up again only when the set of devices changes: it
  * takes a child process, while the addresses themselves are one cheap system call. */
 let labels: {
   devices: string
   lookup: Promise<[Map<string, string>, Map<string, WindowsAdapter>]>
 } | null = null
+
+/** Windows' adapters by their aliases ("Wi-Fi", "Ethernet 2"), which are Node's interface names and
+ * what Windows shows people. */
+async function adaptersByName(
+  active: Parameters<typeof windowsAdapters>[0]
+): Promise<Map<string, WindowsAdapter>> {
+  if (process.platform !== 'win32') return new Map()
+  return new Map((await windowsAdapters(active)).map((adapter) => [adapter.name, adapter]))
+}
 
 /**
  * Active non-loopback interfaces, with every usable local address on each device.
@@ -137,60 +123,42 @@ export async function listActiveInterfaces(): Promise<NetworkInterfaceInfo[]> {
   const overridden = testInterfaces()
   if (overridden) return overridden
 
-  const all = networkInterfaces()
-  const devices = Object.keys(all).sort().join('\n')
+  const active = Object.entries(networkInterfaces())
+    .map(([id, all]) => ({ id, all: all ?? [], addresses: usableAddresses(all ?? []) }))
+    .filter(({ addresses }) => addresses.length > 0)
+  const devices = active
+    .map(({ id }) => id)
+    .sort()
+    .join('\n')
   if (labels?.devices !== devices) {
-    labels = { devices, lookup: Promise.all([getMacHardwarePortNames(), getWindowsAdapters()]) }
+    labels = { devices, lookup: Promise.all([getMacHardwarePortNames(), adaptersByName(active)]) }
   }
-  const [hardwarePorts, windowsAdapters] = await labels.lookup
-  const result: NetworkInterfaceInfo[] = []
+  const [hardwarePorts, adapters] = await labels.lookup
 
-  for (const [device, addresses] of Object.entries(all)) {
-    if (!addresses) continue
-    const usable: NetworkAddress[] = addresses
-      .filter(
-        (addr) =>
-          !addr.internal &&
-          (addr.family === 'IPv4' || addr.family === 'IPv6') &&
-          !addr.address.startsWith('169.254.') &&
-          !addr.address.toLowerCase().startsWith('fe80:')
-      )
-      .map((addr) => ({
-        address: addr.address,
-        family: addr.family === 'IPv6' ? 6 : 4,
-        netmask: addr.netmask,
-        subnet:
-          addr.family === 'IPv4' && addr.netmask
-            ? (ipv4Subnet(addr.address, addr.netmask) ?? undefined)
-            : undefined
-      }))
-    if (usable.length === 0) continue
-
-    const hardwareName = hardwarePorts.get(device)
-    const adapter = windowsAdapters.get(device)
-    let kind =
-      process.platform === 'linux'
-        ? classifyLinuxDevice(device)
-        : classifyInterface(adapter?.InterfaceDescription ?? hardwareName ?? device)
-    // NDIS media: 1 = wireless LAN, 9 = native 802.11, 14 = Ethernet (802.3).
-    if (adapter?.NdisPhysicalMedium === 1 || adapter?.NdisPhysicalMedium === 9) kind = 'wifi'
-    else if (kind === 'other' && adapter?.NdisPhysicalMedium === 14) kind = 'ethernet'
+  return active.map(({ id, all, addresses }) => {
+    const hardwareName = hardwarePorts.get(id)
+    const adapter = adapters.get(id)
+    const mac = all.find((addr) => addr.mac && addr.mac !== '00:00:00:00:00:00')?.mac
+    const scope = all.find((addr) => addr.family === 'IPv6' && addr.scopeid > 0)
     const info: NetworkInterfaceInfo = {
-      id: device,
-      device,
+      id,
+      device: id,
       // What the OS shows people: macOS's hardware port ("Wi-Fi", "iPhone USB"), else the device —
       // on Windows its alias ("Wi-Fi", "Ethernet 2"), on Linux its name (wlp2s0).
-      displayName: hardwareName ?? device,
-      description: adapter?.InterfaceDescription ?? hardwareName,
-      addresses: usable,
-      kind,
-      mac: addresses.find((addr) => addr.mac && addr.mac !== '00:00:00:00:00:00')?.mac
+      displayName: hardwareName ?? id,
+      description: adapter?.description || hardwareName,
+      addresses,
+      kind:
+        process.platform === 'linux'
+          ? classifyLinuxDevice(id)
+          : classifyAdapter(adapter?.description || hardwareName || id, { ...adapter, mac }),
+      index: adapter?.index ?? (scope?.family === 'IPv6' ? scope.scopeid : undefined),
+      mac
     }
-    if (isVirtual(info)) info.virtual = true
-    result.push(info)
-  }
-
-  return result
+    if (isVirtual(info) && !isSharedSwitch(adapter?.description ?? '', adapter?.gateways ?? []))
+      info.virtual = true
+    return info
+  })
 }
 
 const POLL_MS = 1000
