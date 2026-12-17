@@ -62,8 +62,9 @@ it names, over one of the connections, the way LANCache does.
    left and the time the boost has saved on it. Each connection's speed shows too, and in the
    chart, with what the others add on top of the fastest.
 
-Give your phone a **daily cap** (Set daily cap, under its connection) to keep your mobile data in
-check: Steam Boost stops using it once the day's cap is reached and starts again at midnight.
+Give your phone a **monthly cap** that starts again on the day your plan does, a **daily cap**, or
+a speed limit (Set limits, under its connection) to keep your mobile data in check: Steam Boost
+stops using it once a cap is reached, and the row says when it's back.
 Adapters for virtual machines, containers and VPNs are listed apart, under Other adapters, and
 stay off unless you switch one on. Closing the window keeps the boost running in the tray; quit
 from the tray icon. **Undo setup** (in Settings) takes the hosts-file line out again, and so does
@@ -87,10 +88,13 @@ workflow built, run `gh attestation verify steam-boost-setup.exe -R Abeey04/stea
   `netstat -ano | findstr ":80 "` and `tasklist /FI "PID eq <pid>"`. PID 4 is Windows' own HTTP
   service: `netsh http show servicestate` shows who registered it.
 - **One connection drops when the phone is plugged in.** Windows keeps one internet connection
-  by default. To allow both, run this as administrator and restart Windows:
+  by default. The window offers **Keep both connections** (behind the administrator prompt; it
+  counts from the next time Windows starts). To do it by hand, run this as administrator and
+  restart Windows:
   `reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\WcmSvc\GroupPolicy" /v fMinimizeConnections /t REG_DWORD /d 0 /f`
 - **Everything goes over the phone, Steam Boost or not.** Windows often prefers a tethered phone
-  for all traffic. Make Wi-Fi the default again with
+  for all traffic. The window offers **Keep it for Steam only**. To do it by hand, make Wi-Fi the
+  default again with
   `Set-NetIPInterface -InterfaceAlias "Ethernet 3" -InterfaceMetric 500` (the phone's adapter
   name, as administrator). Steam Boost still uses the phone: it binds to each adapter directly.
 - **Something else.** Settings › **Copy diagnostics** puts a report on the clipboard (versions,

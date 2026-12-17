@@ -136,10 +136,10 @@
           </p>
           <p>
             If only one connection shows a speed, the other either isn't reaching the internet, is
-            switched off in the window, or has reached its daily cap, which Steam Boost stops using
-            until midnight. Two connections to the same router share one line, so those add nothing
-            together. And Steam's own bandwidth limit (Settings, then Downloads) still applies, as
-            can a slow disk while Steam installs.
+            switched off in the window, or has reached a cap, which Steam Boost stops using until
+            the cap starts again (the connection's row says when). Two connections to the same
+            router share one line, so those add nothing together. And Steam's own bandwidth limit
+            (Settings, then Downloads) still applies, as can a slow disk while Steam installs.
           </p>
 
           <h2 id="tethering">Tethering a phone over USB</h2>
@@ -174,9 +174,10 @@
           </p>
           <p>
             A game can be 50 GB or more, and the phone will carry its share. Give the phone a
-            <b>daily cap</b> in the window (Set daily cap, under its connection), a little below
-            what your plan allows. Steam Boost stops using it at the cap and starts again at
-            midnight.
+            <b>monthly cap</b> that starts again on the day your plan does, or a <b>daily cap</b>
+            (Set limits, under its connection), a little below what your plan allows. Steam Boost
+            stops using it at a cap and starts again when the cap does: at midnight for a daily one.
+            There's a speed limit in the same form.
           </p>
 
           <h2 id="steam-ignores">Steam doesn't use it</h2>
@@ -210,7 +211,9 @@ tasklist /FI "PID eq &lt;pid&gt;"</code></pre>
           <h2 id="wifi-drops">One connection drops when the phone is plugged in</h2>
           <p>
             Windows keeps one internet connection by default, and drops the other when a second
-            comes up. To allow both, run this in a terminal as administrator, then restart Windows:
+            comes up. The window says so and offers <b>Keep both connections</b>: click it and
+            approve the administrator prompt, and it counts from the next time Windows starts. To do
+            it by hand, run this in a terminal as administrator, then restart Windows:
           </p>
           <pre><code>reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\WcmSvc\GroupPolicy" /v fMinimizeConnections /t REG_DWORD /d 0 /f</code></pre>
           <p>
@@ -219,9 +222,10 @@ tasklist /FI "PID eq &lt;pid&gt;"</code></pre>
 
           <h3 id="all-over-phone">Everything goes over the phone, Steam Boost or not</h3>
           <p>
-            Windows often prefers a tethered phone for all traffic. Make Wi-Fi the default again
-            with this in PowerShell as administrator, using your phone's adapter name in place of
-            Ethernet 3:
+            Windows often prefers a tethered phone for all traffic. The window offers
+            <b>Keep it for Steam only</b>, which sets the phone's metric behind the administrator
+            prompt. To do it by hand, make Wi-Fi the default again with this in PowerShell as
+            administrator, using your phone's adapter name in place of Ethernet 3:
           </p>
           <pre><code>Set-NetIPInterface -InterfaceAlias "Ethernet 3" -InterfaceMetric 500</code></pre>
           <p>
