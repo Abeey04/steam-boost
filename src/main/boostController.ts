@@ -17,7 +17,8 @@ import {
 } from '../shared/boost'
 import type { NetworkInterfaceInfo } from '../shared/network'
 import { listenAddress, LOOPBACK } from './listenAddress'
-import { friendlyNames } from './network/names'
+import { readConnectionDetails, type ConnectionDetails } from './network/details'
+import { friendlyNames, isTether } from './network/names'
 import { findCacheSightings, findSteamDir, readContentLogTail } from './steam/contentLog'
 import {
   currentDownload,
@@ -26,7 +27,7 @@ import {
   type LoggedDownload
 } from './steam/games'
 import { SpeedLimits } from './speedLimits'
-import { defaultRouteInterfaces } from './steam/defaultRoutes'
+import { readDefaultRoutes, type DefaultRoutes } from './steam/defaultRoutes'
 import { editHostsElevated } from './steam/elevatedHosts'
 import { otherEntries, readEntry, readHostsFile, withEntry, withoutEntry } from './steam/hostsFile'
 import { describePortOwner, findPortOwner, type PortOwner } from './steam/portOwner'
@@ -47,6 +48,12 @@ const CHECK_EVERY_TICKS = 5
 /** Which networks have a way to the internet: a program to run, so less often (a network that
  * comes or goes is looked at straight away, see refreshNetworks). */
 const ROUTES_EVERY_TICKS = 30
+/** What the connections go out through costs a PowerShell on Windows, so it's read when they change,
+ * and while Steam downloads, every five minutes: whether one is metered can be changed at any time. */
+const DETAILS_EVERY_TICKS = 5 * 60
+/** And once more this long after a change: Windows takes a moment to make up its mind about a
+ * network it has just joined. */
+const DETAILS_AGAIN_TICKS = 15
 /** After it couldn't start (port 80 taken, say), it tries again this often by itself. */
 const RETRY_EVERY_TICKS = 30
 /** How long the program found holding the port is taken as still holding it. */
@@ -63,9 +70,12 @@ export interface BoostControllerDeps {
   /** Something the window shows changed: `current` has it. */
   onChange: () => void
   log: (line: string) => void
-  /** Seams, each with the real thing as its default. Ids of networks with a default route; null:
-   * can't tell, and every network counts. */
-  defaultRoutes?: (networks: NetworkInterfaceInfo[] | null) => Promise<Set<string> | null>
+  /** Seams, each with the real thing as its default. Null: can't tell, and every network counts as
+   * having a way to the internet. */
+  defaultRoutes?: (networks: NetworkInterfaceInfo[] | null) => Promise<DefaultRoutes | null>
+  connectionDetails?: (
+    networks: readonly NetworkInterfaceInfo[]
+  ) => Promise<ReadonlyMap<string, ConnectionDetails>>
   steamRunning?: () => Promise<boolean | null>
   steamDir?: () => Promise<string | null>
   readHosts?: () => Promise<string>
@@ -122,7 +132,19 @@ export class BoostController {
     steamUsing: null,
     steamRunning: null
   }
-  private routed: Set<string> | null = null
+  private routes: DefaultRoutes | null = null
+  /** What each connection goes out through, with the addresses it had when that was read: it says
+   * nothing about the network it joins next. */
+  private readonly details = new Map<string, { at: string; details: ConnectionDetails }>()
+  private readingDetails: Promise<void> | null = null
+  private detailsWanted = false
+  private detailsFailed = false
+  /** The networks they were last read for, when that was, and when to read them once more. */
+  private detailsFor = ''
+  private detailsTick = 0
+  private detailsAgainTick = Number.POSITIVE_INFINITY
+  /** Something has been carried since they were last read. */
+  private carried = false
   private portOwner: { port: number; at: number; text: string | null } | null = null
   private steamLog: {
     dir: string | null
@@ -152,6 +174,7 @@ export class BoostController {
   }
 
   async start(): Promise<void> {
+    this.lookAtConnections()
     await this.refreshRoutes()
     await this.apply()
     this.timer = setInterval(() => this.tick(), TICK_MS)
@@ -178,6 +201,7 @@ export class BoostController {
 
   /** The networks changed (or a network's settings did): look again now, not within the second. */
   async refreshNetworks(): Promise<void> {
+    this.lookAtConnections()
     await this.refreshRoutes()
     this.boost?.refreshNetworks()
     // The LAN address can move with the networks.
@@ -257,7 +281,8 @@ export class BoostController {
   }
 
   private desiredAddress(): string | null {
-    return listenAddress(this.deps.settings().addressMode, this.deps.networks() ?? [], this.routed)
+    const { addressMode } = this.deps.settings()
+    return listenAddress(addressMode, this.deps.networks() ?? [], this.routes?.routed ?? null)
   }
 
   private async startEngine(address: string, https: boolean): Promise<void> {
@@ -316,7 +341,7 @@ export class BoostController {
   private role(iface: NetworkInterfaceInfo): NetworkRole {
     const own = this.deps.settings().networks[iface.id]
     if (!enabledFor(iface, own)) return 'off'
-    if (this.routed && !this.routed.has(iface.id)) return 'no-route'
+    if (this.routes && !this.routes.routed.has(iface.id)) return 'no-route'
     return this.cappedBy(iface.id) ? 'capped' : 'active'
   }
 
@@ -334,17 +359,79 @@ export class BoostController {
     return null
   }
 
-  /** For the engine, which asks every second. */
+  /** For the engine, which asks every second: each with its own DNS servers, where they're known. */
   private activeNetworks(): NetworkInterfaceInfo[] {
-    return (this.deps.networks() ?? []).filter(
-      (iface) => iface.kind !== 'bridge' && this.role(iface) === 'active'
-    )
+    return (this.deps.networks() ?? [])
+      .filter((iface) => iface.kind !== 'bridge' && this.role(iface) === 'active')
+      .map((iface) => {
+        const dnsServers = this.detailsOf(iface)?.dnsServers ?? []
+        return dnsServers.length > 0 ? { ...iface, dnsServers } : iface
+      })
+  }
+
+  private detailsOf(iface: NetworkInterfaceInfo): ConnectionDetails | undefined {
+    const known = this.details.get(iface.id)
+    return known?.at === addressKey(iface) ? known.details : undefined
+  }
+
+  /** Reads what the connections go out through if they've changed since the last time. */
+  private lookAtConnections(): void {
+    const networks = this.deps.networks()
+    if (!networks) return
+    const key = JSON.stringify(networks.map((iface) => [iface.id, addressKey(iface)]))
+    if (key === this.detailsFor) return
+    this.detailsFor = key
+    this.detailsAgainTick = this.ticks + DETAILS_AGAIN_TICKS
+    void this.readDetails()
+  }
+
+  /** One reading at a time. Asked for in the middle of one, another follows it: by then the first
+   * may be about networks that have gone. */
+  private readDetails(): Promise<void> {
+    this.detailsWanted = true
+    this.readingDetails ??= this.readWhileWanted().finally(() => {
+      this.readingDetails = null
+    })
+    return this.readingDetails
+  }
+
+  private async readWhileWanted(): Promise<void> {
+    while (this.detailsWanted) {
+      this.detailsWanted = false
+      await this.readDetailsNow()
+    }
+  }
+
+  private async readDetailsNow(): Promise<void> {
+    const networks = this.deps.networks() ?? []
+    this.detailsTick = this.ticks
+    this.carried = false
+    try {
+      const read = await (this.deps.connectionDetails ?? readConnectionDetails)(networks)
+      const before = new Map(this.details)
+      this.details.clear()
+      for (const iface of networks) {
+        const details = read.get(iface.id)
+        const at = addressKey(iface)
+        const known = before.get(iface.id)
+        const last = known?.at === at ? known.details : undefined
+        const now = details && last ? withLast(details, last) : (details ?? last)
+        if (now) this.details.set(iface.id, { at, details: now })
+      }
+      this.detailsFailed = false
+    } catch (error) {
+      // What was known still holds, for the networks that are still the same.
+      if (!this.detailsFailed) this.deps.log(`couldn't look at the connections: ${String(error)}`)
+      this.detailsFailed = true
+    }
+    this.emit(false)
   }
 
   /** Every byte that arrives over a network is counted against its day and its month. Answers how
    * long to leave it be, for its speed limit. */
   private take(networkId: string, bytes: number): number {
     this.sessionBytes += bytes
+    this.carried = true
     if (this.game) this.game.carried += bytes
     const before = this.cappedBy(networkId)
     this.deps.usage.add(networkId, bytes)
@@ -384,6 +471,13 @@ export class BoostController {
       speeds: Object.fromEntries(networks.map(({ id, speedBytesPerSec }) => [id, speedBytesPerSec]))
     })
     if (this.ticks % ROUTES_EVERY_TICKS === 0) void this.refreshRoutes()
+    if (
+      this.ticks >= this.detailsAgainTick ||
+      (this.carried && this.ticks - this.detailsTick >= DETAILS_EVERY_TICKS)
+    ) {
+      this.detailsAgainTick = Number.POSITIVE_INFINITY
+      void this.readDetails()
+    }
     if (this.ticks % CHECK_EVERY_TICKS === 0) void this.runChecks().then(() => this.emit(false))
     else this.emit(false)
     if (
@@ -397,9 +491,9 @@ export class BoostController {
 
   private async refreshRoutes(): Promise<void> {
     try {
-      this.routed = await (this.deps.defaultRoutes ?? defaultRouteInterfaces)(this.deps.networks())
+      this.routes = await (this.deps.defaultRoutes ?? readDefaultRoutes)(this.deps.networks())
     } catch {
-      this.routed = null
+      this.routes = null
     }
   }
 
@@ -569,7 +663,8 @@ export class BoostController {
           usedThisMonthBytes: this.deps.usage.usedThisMonth(iface.id, own.monthStartDay),
           cappedBy: role === 'capped' ? this.cappedBy(iface.id) : null,
           limitBytesPerSec: own.limitBytesPerSec ?? null,
-          metered: null,
+          // A phone's is known before Windows has been asked.
+          metered: this.detailsOf(iface)?.metered ?? (isTether(iface) ? true : null),
           speedBytesPerSec: live?.speedBytesPerSec ?? 0,
           inflight: live?.inflight ?? 0,
           resting: live?.resting ?? false
@@ -608,6 +703,25 @@ export class BoostController {
     this.lastJson = json
     this.current = view
     this.deps.onChange()
+  }
+}
+
+/** What tells the network an adapter is on from the next one it joins: its IPv4 address. Not the IPv6
+ * ones, which come and go by themselves, unless there are no others. */
+function addressKey(iface: NetworkInterfaceInfo): string {
+  const v4 = iface.addresses.filter((entry) => entry.family === 4)
+  return (v4.length > 0 ? v4 : iface.addresses).map((entry) => entry.address).join(' ')
+}
+
+/** `details`, with what they don't say as it was `last`, on the same network. A program that was too
+ * slow to answer once leaves gaps, not news. */
+function withLast(details: ConnectionDetails, last: ConnectionDetails): ConnectionDetails {
+  const gateway = details.gateway ?? last.gateway
+  return {
+    gateway,
+    gatewayMac: details.gatewayMac ?? (gateway === last.gateway ? last.gatewayMac : null),
+    dnsServers: details.dnsServers.length > 0 ? details.dnsServers : last.dnsServers,
+    metered: details.metered ?? last.metered
   }
 }
 

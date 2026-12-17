@@ -29,6 +29,7 @@ function controllerFor(
     onChange: () => undefined,
     log: () => undefined,
     defaultRoutes: async () => null,
+    connectionDetails: async () => new Map(),
     steamRunning: async () => false,
     steamDir: async () => null,
     resolveTrigger: async () => null,

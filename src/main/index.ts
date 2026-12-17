@@ -144,8 +144,9 @@ async function main(): Promise<void> {
     networks: () => monitor.current,
     onChange: broadcast,
     log: (line) => log(line),
-    // Made-up test networks have no routes to look up.
-    defaultRoutes: usingTestNetworks() ? async () => null : undefined
+    // Made-up test networks have no routes, routers or data plans to look up.
+    defaultRoutes: usingTestNetworks() ? async () => null : undefined,
+    connectionDetails: usingTestNetworks() ? async () => new Map() : undefined
   }))
 
   registerIpc(store, boost)
