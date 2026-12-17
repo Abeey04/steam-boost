@@ -1,5 +1,8 @@
 // The networks the OS reports (main/network/interfaces.ts), as the app passes them around.
 
+/** 'usb' is a phone tethered over USB, or a mobile modem: a line with a data plan of its own. A USB
+ * Ethernet adapter is 'ethernet', except on Linux, whose names don't tell the two apart. 'bridge'
+ * has no line of its own. */
 export type NetworkInterfaceKind = 'wifi' | 'usb' | 'ethernet' | 'bridge' | 'other'
 export type IpFamily = 4 | 6
 
@@ -21,12 +24,13 @@ export interface NetworkInterfaceInfo {
    * Sharing Device"), macOS's hardware port. Linux has none. */
   description?: string
   addresses: NetworkAddress[]
-  /** The DNS servers the OS has for this connection, in its order ("192.168.42.129"): content
-   * servers' names are asked of these, over the connection (main/network/resolver.ts). Unset or
-   * empty: the OS's own lookup is all there is. */
-  dnsServers?: string[]
   kind: NetworkInterfaceKind
   /** For a virtual machine, a container or a VPN (main/network/names.ts): off until switched on. */
   virtual?: boolean
+  /** The DNS servers the OS uses on it, when known: the engine asks them, over it, where its
+   * downloads should come from. */
+  dnsServers?: string[]
   mac?: string
+  /** The OS's number for it, which a change to its settings names it by (windowsPolicy.ts). */
+  index?: number
 }
