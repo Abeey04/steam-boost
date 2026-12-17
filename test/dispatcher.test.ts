@@ -229,6 +229,18 @@ test('a network whose connections keep failing rests, then comes back', () => {
   assert.ok(dispatcher.schedule(now).some((start) => start.networkId === 'a'))
 })
 
+test('a network that drops all its connections at once has failed once, not once for each', () => {
+  const dispatcher = new Dispatcher()
+  dispatcher.setNetworks(['a', 'b'])
+  for (let i = 0; i < 40; i++) dispatcher.submit(null)
+  const dropped = dispatcher.schedule(0).filter((start) => start.networkId === 'a')
+  assert.ok(dropped.length >= 2 * DEFAULT_POLICY.failuresToRest)
+  for (const start of dropped) dispatcher.onFinish(start.attemptId, 'network', 1000)
+  const resting = (now: number): boolean => dispatcher.snapshot(now)[0].resting
+  assert.equal(resting(1000), true)
+  assert.equal(resting(1000 + DEFAULT_POLICY.restBaseMs), false)
+})
+
 test('a request that failed on one network is retried on another', () => {
   const dispatcher = new Dispatcher()
   dispatcher.setNetworks(['a', 'b'])

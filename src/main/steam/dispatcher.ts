@@ -113,6 +113,8 @@ interface NetworkState {
   failuresInRow: number
   rests: number
   restUntil: number
+  /** When the latest rest began. */
+  restedAt: number
   /** When it was last given an attempt (see probeEveryMs). */
   lastStartAt: number
   bytesTotal: number
@@ -286,12 +288,15 @@ export class Dispatcher {
 
     if (network) {
       network.failures++
-      if (outcome === 'network') {
+      // One that was under way when the rest began says nothing new: a line that drops all its
+      // connections at once has failed once.
+      if (outcome === 'network' && attempt.startedAt >= network.restedAt) {
         network.failuresInRow++
         if (network.failuresInRow >= this.policy.failuresToRest) {
           network.restUntil =
             now + Math.min(this.policy.restBaseMs * 2 ** network.rests, this.policy.restMaxMs)
           network.rests++
+          network.restedAt = now
           network.failuresInRow = 0
         }
       }
@@ -520,6 +525,7 @@ function freshNetwork(id: string): NetworkState {
     failuresInRow: 0,
     rests: 0,
     restUntil: 0,
+    restedAt: Number.NEGATIVE_INFINITY,
     lastStartAt: Number.NEGATIVE_INFINITY,
     bytesTotal: 0,
     requestsDone: 0,
