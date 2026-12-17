@@ -14,14 +14,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { AppSettings, AppState } from '../src/shared/boost'
+import type { AppSettings, AppState, NetworkPatch } from '../src/shared/boost'
 import type { NetworkInterfaceInfo } from '../src/shared/network'
 import { BoostController } from '../src/main/boostController'
 import { diagnosticsReport } from '../src/main/diagnostics'
 import { listenAddress } from '../src/main/listenAddress'
 import { friendlyName, friendlyNames, isVirtual } from '../src/main/network/names'
 import { speedReport, systemName } from '../src/main/report'
-import { DEFAULT_SETTINGS, sanitizeSettings, withNetwork, withSettings } from '../src/main/settings'
+import {
+  DEFAULT_SETTINGS,
+  sanitizeSettings,
+  withDismissed,
+  withNetwork,
+  withSettings
+} from '../src/main/settings'
 import { posixEditScript, windowsEditScript } from '../src/main/steam/elevatedHosts'
 import {
   BEGIN_MARK,
@@ -111,6 +117,90 @@ test('a network can be given a name of its own, kept to one tidy line', () => {
   const named = withNetwork(DEFAULT_SETTINGS, 'Ethernet 3', { name: 'Phone' })
   assert.deepEqual(named.networks['Ethernet 3'], { name: 'Phone' })
   assert.equal(withNetwork(named, 'Ethernet 3', { name: null }).networks['Ethernet 3'], undefined)
+})
+
+test('a monthly cap, the day its month starts and a speed limit are kept when they make sense', () => {
+  const read = sanitizeSettings({
+    networks: {
+      'Ethernet 3': { monthlyCapBytes: 20.6 * MB, monthStartDay: 17, limitBytesPerSec: 3.2 * MB },
+      // Every day of the month will do; a month that starts on the 1st is the usual one.
+      'Wi-Fi': { monthStartDay: 31 },
+      'Wi-Fi 2': { monthStartDay: 1, name: 'Upstairs' },
+      a: { monthlyCapBytes: 0, monthStartDay: 0, limitBytesPerSec: 0 },
+      b: { monthlyCapBytes: '5 GB', monthStartDay: 32, limitBytesPerSec: -1 },
+      c: { monthStartDay: 2.5, limitBytesPerSec: Number.NaN },
+      // Slower than Steam would put up with, and faster than anything.
+      d: { limitBytesPerSec: 1 },
+      e: { limitBytesPerSec: 1e30, monthlyCapBytes: 1e30 }
+    }
+  })
+  assert.deepEqual(read.networks, {
+    'Ethernet 3': {
+      monthlyCapBytes: Math.round(20.6 * MB),
+      monthStartDay: 17,
+      limitBytesPerSec: Math.round(3.2 * MB)
+    },
+    'Wi-Fi': { monthStartDay: 31 },
+    'Wi-Fi 2': { name: 'Upstairs' },
+    d: { limitBytesPerSec: MB / 4 },
+    e: { limitBytesPerSec: 1024 ** 4, monthlyCapBytes: 1024 ** 5 }
+  })
+
+  const set = withNetwork(DEFAULT_SETTINGS, 'phone', {
+    dailyCapBytes: 2 * MB,
+    monthlyCapBytes: 50 * MB,
+    monthStartDay: 12,
+    limitBytesPerSec: MB
+  })
+  assert.deepEqual(set.networks['phone'], {
+    dailyCapBytes: 2 * MB,
+    monthlyCapBytes: 50 * MB,
+    monthStartDay: 12,
+    limitBytesPerSec: MB
+  })
+  // Each is taken back by itself, and null says so.
+  const without = (patch: NetworkPatch): object | undefined =>
+    withNetwork(set, 'phone', patch).networks['phone']
+  assert.ok(!('monthlyCapBytes' in without({ monthlyCapBytes: null })!))
+  assert.ok(!('monthStartDay' in without({ monthStartDay: null })!))
+  assert.ok(!('monthStartDay' in without({ monthStartDay: 1 })!))
+  assert.ok(!('limitBytesPerSec' in without({ limitBytesPerSec: null })!))
+  assert.deepEqual(without({}), set.networks['phone'], 'and nothing else changes it')
+  assert.equal(
+    without({
+      dailyCapBytes: null,
+      monthlyCapBytes: null,
+      monthStartDay: null,
+      limitBytesPerSec: null
+    }),
+    undefined,
+    'nothing left to keep'
+  )
+})
+
+test('settings written by 0.2.2 load unchanged, with the new ones as they come', () => {
+  // As 0.2.2's settings.json has them.
+  const old = {
+    enabled: true,
+    addressMode: 'lan',
+    httpsPassthrough: false,
+    networks: {
+      'Ethernet 3': { enabled: true, dailyCapBytes: 5368709120, name: "Mum's phone" },
+      'vEthernet (WSL)': { enabled: false }
+    },
+    startAtLogin: true,
+    closeToTray: false
+  }
+  assert.deepEqual(sanitizeSettings(JSON.parse(JSON.stringify(old))), {
+    ...old,
+    notifications: true,
+    dismissedAdvice: []
+  })
+})
+
+test('advice about several connections can be waved away, however long their names', () => {
+  const id = `same-line:${'x'.repeat(250)}+${'y'.repeat(250)}`
+  assert.deepEqual(withDismissed(DEFAULT_SETTINGS, id).dismissedAdvice, [id])
 })
 
 // --- Daily usage --------------------------------------------------------------------------------
