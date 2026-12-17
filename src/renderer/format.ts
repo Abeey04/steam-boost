@@ -1,6 +1,11 @@
 import type { AppState, NetworkView, RestartResult } from './types'
 
-// Numbers and states in words.
+// Numbers and states in words. English ones wherever the computer is from, as the words are.
+
+/** "1,204". */
+export function formatCount(count: number): string {
+  return count.toLocaleString('en')
+}
 
 export type SpeedUnit = 'MB/s' | 'Mbps'
 export const SPEED_UNITS: readonly SpeedUnit[] = ['MB/s', 'Mbps']
@@ -18,7 +23,7 @@ export function formatSpeed(bytesPerSec: number, unit: SpeedUnit): { value: stri
     amount === 0
       ? '0'
       : amount >= 100
-        ? amount.toFixed(0)
+        ? formatCount(Math.round(amount))
         : amount >= 10
           ? amount.toFixed(1)
           : amount.toFixed(2)

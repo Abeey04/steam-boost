@@ -2,7 +2,13 @@ import { useState } from 'react'
 import { api, useAction } from '../api'
 import { ChevronIcon } from '../icons'
 import type { AppState, SettingsPatch } from '../types'
+import { Segmented } from './Segmented'
 import { Switch } from './Switch'
+
+const LISTEN_ON = [
+  { value: 'loopback', label: 'This PC' },
+  { value: 'lan', label: 'LAN address' }
+] as const
 
 function ToggleRow({
   title,
@@ -57,24 +63,13 @@ export function SettingsPanel({
             127.0.0.1. Changing it means setting up again.
           </div>
         </div>
-        <div className="segmented" role="group" aria-label="Listen on">
-          <button
-            type="button"
-            aria-pressed={settings.addressMode === 'loopback'}
-            disabled={busy !== null}
-            onClick={() => change({ addressMode: 'loopback' })}
-          >
-            This PC
-          </button>
-          <button
-            type="button"
-            aria-pressed={settings.addressMode === 'lan'}
-            disabled={busy !== null}
-            onClick={() => change({ addressMode: 'lan' })}
-          >
-            LAN address
-          </button>
-        </div>
+        <Segmented
+          label="Listen on"
+          options={LISTEN_ON}
+          value={settings.addressMode}
+          busy={busy !== null}
+          onChange={(addressMode) => change({ addressMode })}
+        />
       </div>
 
       <ToggleRow

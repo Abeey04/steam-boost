@@ -170,6 +170,25 @@ test("one that's unplugged is still named while the chart shows it", async ({ pa
   await expect(page.locator('.chart-edge')).toHaveCount(2)
 })
 
+test('speeds are shown in the unit picked, limits are typed in it, and it stays picked', async ({
+  page
+}) => {
+  await open(page, 'boosting', 'light', 5)
+  const mbps = page.getByRole('button', { name: 'Mbps', exact: true })
+  await expect(page.locator('.speed p')).toHaveText(/^\d\.\d\d MB\/s$/)
+  await mbps.click()
+  await expect(page.locator('.speed p')).toHaveText(/^\d\d\.\d Mbps$/)
+  await page.getByRole('button', { name: 'Set limits for Wi-Fi' }).click()
+  await page.getByLabel('Speed limit, in megabits a second').fill('40')
+  await page.keyboard.press('Enter')
+  await settle(page)
+  await expect(page.getByText('limited to 40 Mbps')).toBeVisible()
+  await page.reload()
+  await settle(page)
+  await expect(mbps).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.speed p')).toHaveText(/Mbps$/)
+})
+
 test('one piece of advice is open at a time, and one put away stays away', async ({ page }) => {
   await open(page, 'advice')
   const first = page.getByRole('button', { name: 'Everything on this PC is using' })

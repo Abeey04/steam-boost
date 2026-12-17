@@ -391,14 +391,21 @@ main {
 
 .speed {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 6px 12px;
   margin: 16px 0 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
   font-variant-numeric: tabular-nums;
+}
+
+.speed p {
+  line-height: 1;
+}
+
+.speed .segmented button {
+  padding: 3px 9px;
+  font-size: 12px;
 }
 
 .speed-value {
@@ -410,6 +417,7 @@ main {
 }
 
 .speed-unit {
+  margin-left: 4px;
   color: var(--text-2);
   font-size: 14px;
   font-weight: 600;
@@ -1287,7 +1295,7 @@ main {
   cursor: pointer;
 }
 
-.segmented button:disabled {
+.segmented button[aria-disabled='true'] {
   cursor: default;
 }
 

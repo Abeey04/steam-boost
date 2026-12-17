@@ -2,14 +2,17 @@ import { averageSpeeds, colorStyle, useGameArt, type SeenNetworks } from '../api
 import {
   activityOf,
   formatBytes,
+  formatCount,
   formatDuration,
   formatShare,
   formatSpeed,
   phaseOf,
+  SPEED_UNITS,
   type Phase,
   type SpeedUnit
 } from '../format'
 import type { AppState, GameDownload, SpeedSample } from '../types'
+import { Segmented } from './Segmented'
 import { SpeedChart } from './SpeedChart'
 
 const TONE: Record<Phase, 'off' | 'wait' | 'good' | 'bad'> = {
@@ -23,6 +26,9 @@ const TONE: Record<Phase, 'off' | 'wait' | 'good' | 'bad'> = {
   ready: 'good',
   boosting: 'good'
 }
+
+/** MB/s is what Steam shows, Mbps what an internet plan is sold in. */
+const UNITS = SPEED_UNITS.map((unit) => ({ value: unit, label: unit }))
 
 /** Seconds of speeds the gain is averaged over, and the time left, so they don't jump about. */
 const GAIN_SECONDS = 5
@@ -187,15 +193,13 @@ export function Hero({
         <p className="hero-detail">{detail}</p>
       </div>
       {enabled && download && <Game download={download} speed={total > 0 ? paceOf(samples) : 0} />}
-      <button
-        type="button"
-        className="speed"
-        onClick={() => onUnit(unit === 'MB/s' ? 'Mbps' : 'MB/s')}
-        title="Show in MB/s or Mbps"
-      >
-        <span className="speed-value">{enabled ? speed.value : '–'}</span>
-        <span className="speed-unit">{speed.unit}</span>
-      </button>
+      <div className="speed">
+        <p>
+          <span className="speed-value">{enabled ? speed.value : '–'}</span>{' '}
+          <span className="speed-unit">{speed.unit}</span>
+        </p>
+        <Segmented label="Show speeds in" options={UNITS} value={unit} onChange={onUnit} />
+      </div>
       <SpeedChart
         samples={samples}
         series={parts.map(({ id }) => id)}
@@ -214,9 +218,9 @@ export function Hero({
           {/* A piece that failed went to another connection: retried, not lost. */}
           {sessionBytes > 0 && (
             <div>
-              {formatBytes(sessionBytes)} carried since it started ·{' '}
-              {requests.done.toLocaleString()} pieces
-              {requests.failed > 0 ? ` · ${requests.failed.toLocaleString()} retried` : ''}
+              {formatBytes(sessionBytes)} carried since it started · {formatCount(requests.done)}{' '}
+              pieces
+              {requests.failed > 0 ? ` · ${formatCount(requests.failed)} retried` : ''}
             </div>
           )}
           {savedSecondsTotal >= 60 && (
