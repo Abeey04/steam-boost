@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { HISTORY_SECONDS, type AppSettings } from '../src/shared/boost'
 import type { NetworkInterfaceInfo } from '../src/shared/network'
 import { BoostController, type BoostControllerDeps } from '../src/main/boostController'
 import type { ConnectionDetails } from '../src/main/network/details'
-import { DEFAULT_SETTINGS } from '../src/main/settings'
+import { DEFAULT_SETTINGS, withDismissed } from '../src/main/settings'
+import { withEntry } from '../src/main/steam/hostsFile'
 import { UsageBook } from '../src/main/usage'
 import {
   CDN_HOST,
@@ -16,8 +21,9 @@ import {
   steamGet
 } from './fixtures'
 
-// What the controller knows besides running the engine: the speeds of the last minute, and what each
-// connection goes out through.
+// What the controller knows besides running the engine: the speeds of the last minute, what each
+// connection goes out through, and what there is to advise about them (what advice.ts makes of each
+// fact has tests of its own).
 
 const fibre = loopbackNetwork('fibre', '127.0.0.2')
 const phone: NetworkInterfaceInfo = {
@@ -41,6 +47,7 @@ function controllerWith(
     onChange: () => undefined,
     log: () => undefined,
     defaultRoutes: async () => null,
+    keepsOneConnection: async () => null,
     connectionDetails: async () => new Map(),
     steamRunning: async () => false,
     steamDir: async () => null,
@@ -316,5 +323,177 @@ test('a look that fails keeps the last answer, and says so once', async (t) => {
     assert.equal(metered(), null)
   } finally {
     await controller.stop()
+  }
+})
+
+// --- Advice ---------------------------------------------------------------------------------------
+
+/** What's advised, but that the phone has no cap: that one has a test of its own. */
+const adviceIds = (controller: BoostController): string[] =>
+  controller.current.advice
+    .map((advice) => advice.id)
+    .filter((id) => !id.startsWith('metered-no-cap:'))
+
+test('Wi-Fi that goes once a phone has come is noticed, until it is back', async () => {
+  const wifi: NetworkInterfaceInfo = { ...loopbackNetwork('Wi-Fi', '127.0.0.4'), kind: 'wifi' }
+  let networks = [wifi]
+  let settings: AppSettings = { ...DEFAULT_SETTINGS, enabled: false }
+  const controller = controllerWith({
+    settings: () => settings,
+    networks: () => networks,
+    keepsOneConnection: async () => true
+  })
+  const become = async (...now: NetworkInterfaceInfo[]): Promise<string[]> => {
+    networks = now
+    await controller.refreshNetworks()
+    return adviceIds(controller)
+  }
+  const said = ['windows-drops-wifi']
+  await controller.start()
+  try {
+    assert.deepEqual(adviceIds(controller), [])
+    assert.deepEqual(await become(wifi, phone), said)
+    assert.deepEqual(await become(phone), said, 'gone, as Windows has it')
+    // A change that has nothing to do with it.
+    assert.deepEqual(await become(phone, fibre), said)
+    assert.deepEqual(await become(phone, fibre, wifi), said)
+    assert.deepEqual(await become(wifi), [], 'the phone went')
+    assert.deepEqual(await become(phone), said, 'one went as the other came')
+    assert.deepEqual(await become(), [])
+    assert.deepEqual(await become(phone), [], 'there was no Wi-Fi to lose')
+
+    await become(wifi, phone)
+    await become(phone)
+    settings = withDismissed(settings, 'windows-drops-wifi')
+    controller.showAgain()
+    assert.deepEqual(adviceIds(controller), [])
+  } finally {
+    await controller.stop()
+  }
+})
+
+test('Wi-Fi switched off, or that only a cable there all along is left of, is no news', async () => {
+  const wifi: NetworkInterfaceInfo = { ...loopbackNetwork('Wi-Fi', '127.0.0.4'), kind: 'wifi' }
+  for (const [first, enabled] of [
+    [[wifi, phone], true],
+    [[wifi], false]
+  ] as const) {
+    let networks: NetworkInterfaceInfo[] = [...first]
+    const controller = controllerWith({
+      settings: () => ({
+        ...DEFAULT_SETTINGS,
+        enabled: false,
+        networks: { 'Wi-Fi': { enabled } }
+      }),
+      networks: () => networks,
+      keepsOneConnection: async () => true
+    })
+    await controller.start()
+    networks = [wifi, phone]
+    await controller.refreshNetworks()
+    networks = [phone]
+    await controller.refreshNetworks()
+    assert.deepEqual(adviceIds(controller), [])
+    await controller.stop()
+  }
+})
+
+test('a VPN that nothing gets around is pointed out, until something does', async () => {
+  const nord: NetworkInterfaceInfo = {
+    ...loopbackNetwork('NordLynx', '127.0.0.5'),
+    virtual: true
+  }
+  // Nothing is listening there yet, so every connection is refused.
+  const gone = await startMockCdn({ links: {}, chunkCount: 1 })
+  const { port } = gone
+  await gone.close()
+  const controller = controllerWith(
+    {
+      networks: () => [fibre, nord],
+      defaultRoutes: async () => ({ routed: new Set(['fibre', 'NordLynx']), main: 'NordLynx' }),
+      engine: { policy: { restBaseMs: 500, restMaxMs: 2000 } }
+    },
+    port
+  )
+  let cdn: Awaited<ReturnType<typeof startMockCdn>> | undefined
+  try {
+    await controller.start()
+    const here = Number(controller.listening()!.http!.split(':').pop())
+    const ask = async (): Promise<void> => {
+      const id = cdn?.ids[0] ?? '0'.repeat(40)
+      await steamGet(here, `/depot/731/chunk/${id}`).catch(() => undefined)
+    }
+    assert.deepEqual(adviceIds(controller), [])
+    // Half a minute of it, without waiting for it: when the fibre first had to rest is moved back.
+    const failing = (controller as unknown as { failing: Map<string, number> }).failing
+    for (const until = Date.now() + 15_000; Date.now() < until; await sleep(200)) {
+      await ask()
+      const since = failing.get('fibre')
+      if (since !== undefined && Date.now() - since < 30_000) failing.set('fibre', since - 30_000)
+      if (adviceIds(controller).length > 0) break
+    }
+    assert.deepEqual(adviceIds(controller), ['vpn:NordLynx'])
+    cdn = await startMockCdn({ links: {}, chunkCount: 1, listen: { host: '127.0.0.1', port } })
+    for (const until = Date.now() + 15_000; Date.now() < until; await sleep(100)) {
+      await ask()
+      if (adviceIds(controller).length === 0) break
+    }
+    assert.deepEqual(adviceIds(controller), [])
+  } finally {
+    await controller.stop()
+    await cdn?.close()
+  }
+})
+
+test("Steam's own log tells when it downloads past the boost", async (t) => {
+  const clock = fakeClock(t)
+  const cdn = await startMockCdn({ links: {}, chunkCount: 1 })
+  const steamDir = mkdtempSync(join(tmpdir(), 'steam-boost-past-'))
+  mkdirSync(join(steamDir, 'logs'))
+  const log = join(steamDir, 'logs', 'content_log.txt')
+  const stamp = (): string => {
+    const two = (value: number): string => String(value).padStart(2, '0')
+    const now = new Date()
+    return `[2026-12-17 ${two(now.getHours())}:${two(now.getMinutes())}:${two(now.getSeconds())}]`
+  }
+  writeFileSync(
+    log,
+    `${stamp()} Enabling local content cache at '127.0.0.1' from lookup of lancache.steamcontent.com.\n` +
+      `${stamp()} AppID 570 App update changed : Running Update,Downloading,\n`
+  )
+  const controller = controllerWith(
+    {
+      steamRunning: async () => true,
+      steamDir: async () => steamDir,
+      readHosts: async () => withEntry('', '127.0.0.1')
+    },
+    cdn.port
+  )
+  /** A minute of Steam downloading, at `mbps`. */
+  const minute = async (mbps: number): Promise<string[]> => {
+    await clock.pass(60)
+    appendFileSync(log, `${stamp()} Current download rate: ${mbps.toFixed(3)} Mbps\n`)
+    await controller.refresh()
+    return adviceIds(controller)
+  }
+  try {
+    await controller.start()
+    const here = Number(controller.listening()!.http!.split(':').pop())
+    for (let i = 0; i < 3; i++) {
+      await steamGet(here, `/depot/731/chunk/${cdn.ids[0]}`)
+      assert.deepEqual(await minute(300), [])
+    }
+    assert.equal(controller.current.boost.steamUsing, true)
+    // Nothing more comes here, though Steam goes on.
+    for (const expected of [[], [], ['steam-not-using'], ['steam-not-using']]) {
+      assert.deepEqual(await minute(300), expected)
+    }
+    await steamGet(here, `/depot/731/chunk/${cdn.ids[0]}`)
+    await controller.refresh()
+    assert.deepEqual(adviceIds(controller), [])
+  } finally {
+    await controller.stop()
+    await cdn.close()
+    rmSync(steamDir, { recursive: true, force: true })
   }
 })

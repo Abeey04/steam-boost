@@ -30,6 +30,7 @@ function controllerFor(
     log: () => undefined,
     defaultRoutes: async () => null,
     connectionDetails: async () => new Map(),
+    keepsOneConnection: async () => null,
     steamRunning: async () => false,
     steamDir: async () => null,
     resolveTrigger: async () => null,

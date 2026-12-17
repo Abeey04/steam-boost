@@ -109,7 +109,7 @@ function currentState(): AppState | null {
     settings: settings.current,
     boost: controller.current.boost,
     networks: controller.current.networks,
-    advice: [],
+    advice: controller.current.advice,
     update,
     canStartAtLogin: process.platform === 'win32' || process.platform === 'darwin'
   }
@@ -203,7 +203,7 @@ function registerIpc(store: SettingsStore, boost: BoostController): void {
   ipcMain.handle(IPC.dismissAdvice, async (_event, id: unknown) => {
     if (typeof id !== 'string' || !id) return
     await store.set(withDismissed(store.current, id))
-    broadcast()
+    boost.showAgain()
   })
   ipcMain.handle(IPC.fixAdvice, () => undefined)
   ipcMain.handle(IPC.retry, () => boost.apply(true))

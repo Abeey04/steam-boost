@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   HISTORY_SECONDS,
+  type Advice,
   type AppSettings,
   type BoostState,
   type BoostStatus,
@@ -16,10 +17,18 @@ import {
   type SteamBoostNetworkStatus
 } from '../shared/boost'
 import type { NetworkInterfaceInfo } from '../shared/network'
+import { adviceFor, isPluggedIn, type LostWifi } from './advice'
 import { listenAddress, LOOPBACK } from './listenAddress'
 import { readConnectionDetails, type ConnectionDetails } from './network/details'
 import { friendlyNames, isTether } from './network/names'
-import { findCacheSightings, findSteamDir, readContentLogTail } from './steam/contentLog'
+import { keepsOneConnection } from './network/windowsPolicy'
+import {
+  findCacheSightings,
+  findSteamDir,
+  loggedRates,
+  readContentLogTail,
+  type LoggedRates
+} from './steam/contentLog'
 import {
   currentDownload,
   findAppManifest,
@@ -76,6 +85,9 @@ export interface BoostControllerDeps {
   connectionDetails?: (
     networks: readonly NetworkInterfaceInfo[]
   ) => Promise<ReadonlyMap<string, ConnectionDetails>>
+  platform?: NodeJS.Platform
+  /** Whether Windows keeps only one connection; null elsewhere. */
+  keepsOneConnection?: () => Promise<boolean | null>
   steamRunning?: () => Promise<boolean | null>
   steamDir?: () => Promise<string | null>
   readHosts?: () => Promise<string>
@@ -98,6 +110,7 @@ interface Checks {
 export interface ControllerView {
   boost: BoostStatus
   networks: NetworkView[]
+  advice: Advice[]
 }
 
 /** A game being downloaded, as followed from Steam's log and the game's manifest. */
@@ -145,12 +158,24 @@ export class BoostController {
   private detailsAgainTick = Number.POSITIVE_INFINITY
   /** Something has been carried since they were last read. */
   private carried = false
+  private keepsOne: boolean | null = null
+  /** The networks of the last look, and which of them were plugged in while we watched. */
+  private seen: NetworkInterfaceInfo[] | null = null
+  private readonly pluggedIn = new Set<string>()
+  private lostWifi: LostWifi | null = null
+  private lostDetails: ConnectionDetails | undefined
+  /** The networks that have had to rest since something last came over them: since when. */
+  private readonly failing = new Map<string, number>()
+  /** When something last came for Steam, over any network, and when the engine started. */
+  private lastCarriedAt: number | null = null
+  private listeningSince: number | null = null
   private portOwner: { port: number; at: number; text: string | null } | null = null
   private steamLog: {
     dir: string | null
     mtimeMs: number
     using: boolean | null
     download: LoggedDownload | null
+    rates: LoggedRates | null
   } | null = null
   /** The game Steam's log says is downloading, and the folders its manifest may be in. */
   private game: TrackedGame | null = null
@@ -175,7 +200,7 @@ export class BoostController {
 
   async start(): Promise<void> {
     this.lookAtConnections()
-    await this.refreshRoutes()
+    await Promise.all([this.refreshRoutes(), this.refreshPolicy()])
     await this.apply()
     this.timer = setInterval(() => this.tick(), TICK_MS)
     this.timer.unref?.()
@@ -246,6 +271,11 @@ export class BoostController {
     return this.samples.filter(({ time }) => time <= now && time > now - HISTORY_SECONDS * 1000)
   }
 
+  /** Tells the window about a setting that nothing but what it shows goes by. */
+  showAgain(): void {
+    this.emit(true)
+  }
+
   /** Looks at everything again now and tells the window. */
   async refresh(): Promise<void> {
     await this.runChecks()
@@ -304,6 +334,9 @@ export class BoostController {
       await boost.start()
       this.boost = boost
       this.sessionBytes = 0
+      this.lastCarriedAt = null
+      this.listeningSince = Date.now()
+      this.failing.clear()
       this.running = { address, https }
       this.state = 'on'
       const { http, tls } = boost.listening()
@@ -374,6 +407,11 @@ export class BoostController {
     return known?.at === addressKey(iface) ? known.details : undefined
   }
 
+  /** A phone's is known before Windows has been asked. */
+  private meteredOf(iface: NetworkInterfaceInfo): boolean | null {
+    return this.detailsOf(iface)?.metered ?? (isTether(iface) ? true : null)
+  }
+
   /** Reads what the connections go out through if they've changed since the last time. */
   private lookAtConnections(): void {
     const networks = this.deps.networks()
@@ -381,8 +419,41 @@ export class BoostController {
     const key = JSON.stringify(networks.map((iface) => [iface.id, addressKey(iface)]))
     if (key === this.detailsFor) return
     this.detailsFor = key
+    this.noteComingsAndGoings(networks)
+    // What failed over one of them may have been to do with another: a VPN that's gone now.
+    this.failing.clear()
     this.detailsAgainTick = this.ticks + DETAILS_AGAIN_TICKS
     void this.readDetails()
+  }
+
+  /** Notices Wi-Fi going once something has been plugged in, as Windows sees to. */
+  private noteComingsAndGoings(networks: NetworkInterfaceInfo[]): void {
+    const before = this.seen
+    this.seen = networks
+    const isHere = (id: string): boolean => networks.some((iface) => iface.id === id)
+    for (const id of this.pluggedIn) if (!isHere(id)) this.pluggedIn.delete(id)
+    if (!before) return
+    for (const iface of networks) {
+      const isNew = !before.some((other) => other.id === iface.id)
+      if (isNew && isPluggedIn(iface)) this.pluggedIn.add(iface.id)
+    }
+    const gone = before.find(
+      (iface) =>
+        iface.kind === 'wifi' &&
+        !iface.virtual &&
+        !isHere(iface.id) &&
+        enabledFor(iface, this.deps.settings().networks[iface.id])
+    )
+    const beside = [...this.pluggedIn].at(-1)
+    if (gone && beside !== undefined) {
+      this.lostWifi = { info: gone, beside }
+      this.lostDetails = this.detailsOf(gone)
+    } else if (
+      this.lostWifi &&
+      (!isHere(this.lostWifi.beside) || networks.some((iface) => iface.kind === 'wifi'))
+    ) {
+      this.lostWifi = null
+    }
   }
 
   /** One reading at a time. Asked for in the middle of one, another follows it: by then the first
@@ -432,6 +503,8 @@ export class BoostController {
   private take(networkId: string, bytes: number): number {
     this.sessionBytes += bytes
     this.carried = true
+    this.lastCarriedAt = Date.now()
+    this.failing.delete(networkId)
     if (this.game) this.game.carried += bytes
     const before = this.cappedBy(networkId)
     this.deps.usage.add(networkId, bytes)
@@ -465,6 +538,9 @@ export class BoostController {
     const now = Date.now()
     const networks = this.boost?.stats(now).networks ?? []
     this.countSaved(networks)
+    for (const { id, resting } of networks) {
+      if (resting && !this.failing.has(id)) this.failing.set(id, now)
+    }
     this.samples = this.history(now)
     this.samples.push({
       time: now,
@@ -495,6 +571,10 @@ export class BoostController {
     } catch {
       this.routes = null
     }
+  }
+
+  private async refreshPolicy(): Promise<void> {
+    this.keepsOne = await (this.deps.keepsOneConnection ?? keepsOneConnection)().catch(() => null)
   }
 
   private readHosts(): Promise<string> {
@@ -597,7 +677,8 @@ export class BoostController {
       dir: await (this.deps.steamDir ?? findSteamDir)().catch(() => null),
       mtimeMs: -1,
       using: null,
-      download: null
+      download: null,
+      rates: null
     }
     const { dir } = this.steamLog
     if (!dir) return null
@@ -610,6 +691,7 @@ export class BoostController {
         this.steamLog.using =
           text === null ? null : sightings[sightings.length - 1]?.address === address
         this.steamLog.download = text ? currentDownload(text) : null
+        this.steamLog.rates = text ? loggedRates(text) : null
       }
       return this.steamLog.using
     } catch {
@@ -663,36 +745,76 @@ export class BoostController {
           usedThisMonthBytes: this.deps.usage.usedThisMonth(iface.id, own.monthStartDay),
           cappedBy: role === 'capped' ? this.cappedBy(iface.id) : null,
           limitBytesPerSec: own.limitBytesPerSec ?? null,
-          // A phone's is known before Windows has been asked.
-          metered: this.detailsOf(iface)?.metered ?? (isTether(iface) ? true : null),
+          metered: this.meteredOf(iface),
           speedBytesPerSec: live?.speedBytesPerSec ?? 0,
           inflight: live?.inflight ?? 0,
           resting: live?.resting ?? false
         }
       })
       .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.label.localeCompare(b.label))
-    return {
-      boost: {
-        state: this.state,
-        error: this.error,
-        address: this.running?.address ?? this.desiredAddress(),
-        httpsPassthrough: Boolean(this.boost?.listening().tls),
-        ...this.checks,
-        lastRequestAt,
-        speedBytesPerSec: stats?.speedBytesPerSec ?? 0,
-        sessionBytes: this.boost ? this.sessionBytes : 0,
-        requests: {
-          active: stats?.requests.active ?? 0,
-          waiting: stats?.requests.waiting ?? 0,
-          done: stats?.requests.done ?? 0,
-          failed: stats?.requests.failed ?? 0
-        },
-        hint: this.hint(lastRequestAt, now),
-        download: this.gameView(),
-        savedSecondsTotal: Math.round(this.deps.usage.savedSeconds)
+    const boost: BoostStatus = {
+      state: this.state,
+      error: this.error,
+      address: this.running?.address ?? this.desiredAddress(),
+      httpsPassthrough: Boolean(this.boost?.listening().tls),
+      ...this.checks,
+      lastRequestAt,
+      speedBytesPerSec: stats?.speedBytesPerSec ?? 0,
+      sessionBytes: this.boost ? this.sessionBytes : 0,
+      requests: {
+        active: stats?.requests.active ?? 0,
+        waiting: stats?.requests.waiting ?? 0,
+        done: stats?.requests.done ?? 0,
+        failed: stats?.requests.failed ?? 0
       },
-      networks
+      hint: this.hint(lastRequestAt, now),
+      download: this.gameView(),
+      savedSecondsTotal: Math.round(this.deps.usage.savedSeconds)
     }
+    return { boost, networks, advice: this.advice(shown, perNetwork, boost, now) }
+  }
+
+  /** The facts there is something to say about, or not: advice.ts decides. */
+  private advice(
+    shown: readonly NetworkInterfaceInfo[],
+    live: ReadonlyMap<string, SteamBoostNetworkStatus>,
+    boost: BoostStatus,
+    now: number
+  ): Advice[] {
+    const settings = this.deps.settings()
+    const details = new Map<string, ConnectionDetails>()
+    for (const iface of shown) {
+      const known = this.detailsOf(iface)
+      if (known) details.set(iface.id, known)
+    }
+    if (this.lostWifi && this.lostDetails) details.set(this.lostWifi.info.id, this.lostDetails)
+    const { lastRequestAt } = boost
+    return adviceFor({
+      now,
+      platform: this.deps.platform ?? process.platform,
+      networks: shown.map((iface) => {
+        const own = settings.networks[iface.id]
+        return {
+          info: iface,
+          role: this.role(iface),
+          metered: this.meteredOf(iface),
+          hasCap: own?.dailyCapBytes !== undefined || own?.monthlyCapBytes !== undefined,
+          failingForMs: live.get(iface.id)?.resting ? now - (this.failing.get(iface.id) ?? now) : 0
+        }
+      }),
+      details,
+      routes: this.routes,
+      keepsOne: this.keepsOne,
+      lostWifi: this.lostWifi,
+      boost,
+      lastHereAt:
+        this.listeningSince === null
+          ? null
+          : Math.max(this.listeningSince, lastRequestAt ?? 0, this.lastCarriedAt ?? 0),
+      usedHere: lastRequestAt !== null,
+      steam: this.steamLog?.rates ?? null,
+      dismissed: settings.dismissedAdvice
+    })
   }
 
   /** Takes a fresh look and tells the window if anything changed (or `always`). */
