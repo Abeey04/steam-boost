@@ -99,6 +99,57 @@
       </div>
       <div class="container doc doc-single">
         <div class="prose">
+          <section class="release" aria-labelledby="v0-2-3">
+            <h2 id="v0-2-3">0.2.3</h2>
+            <p>Fixes, some of them for people Steam Boost didn't work for at all.</p>
+            <ul>
+              <li>
+                Steam Boost works when a network adapter's name isn't in Latin letters, as on a
+                Windows in Chinese, Japanese, Korean, Russian or Polish. Until now, every piece over
+                such an adapter failed.
+              </li>
+              <li>
+                A download carries on within a few seconds of the PC waking up. It used to take most
+                of a minute.
+              </li>
+              <li>
+                When a connection answers with something that isn't the game (a hotel's sign-in
+                page, a phone that has run out of data, a refusal), the piece is fetched over
+                another connection, rather than the wrong answer going to Steam.
+              </li>
+              <li>
+                A connection that's switched off, or has reached its daily cap, stops carrying
+                Steam's HTTPS connections too.
+              </li>
+              <li>
+                A short drop rests a connection for a few seconds, not half a minute. With a single
+                connection, coming back after a pause no longer fails a piece.
+              </li>
+              <li>
+                Phones, docks and VPNs are told apart in more languages. A USB Ethernet dock isn't
+                called a phone any more, and more VPNs stay off unless switched on (ExpressVPN,
+                Windscribe and Private Internet Access among them).
+              </li>
+              <li>A web page can no longer read Steam Boost's status page.</li>
+              <li>
+                The installer is 9 MB smaller, and uninstalling also removes the copy of the
+                installer that the updater keeps (about 115 MB).
+              </li>
+              <li>
+                In the command-line tool, a mistyped option is refused. A misspelt
+                <code>--caps</code> used to mean no cap.
+              </li>
+              <li>
+                Before a release is published, it's now tried on a clean Windows machine: installed,
+                updated from the version before it, and uninstalled.
+              </li>
+            </ul>
+            <p>
+              <a href="https://github.com/Abeey04/steam-boost/releases/tag/v0.2.3"
+                >Release 0.2.3 on GitHub</a
+              >
+            </p>
+          </section>
           <section class="release" aria-labelledby="v0-2-2">
             <h2 id="v0-2-2">0.2.2</h2>
             <p>
