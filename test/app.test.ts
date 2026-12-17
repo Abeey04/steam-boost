@@ -631,18 +631,27 @@ test('diagnostics hold the status, the networks, the hosts line and the logs', (
         enabled: true,
         dailyCapBytes: 2 * 1024 * MB,
         usedTodayBytes: 2 * 1024 * MB,
-        monthlyCapBytes: null,
-        monthStartDay: 1,
-        usedThisMonthBytes: 0,
-        cappedBy: null,
-        limitBytesPerSec: null,
-        metered: null,
+        monthlyCapBytes: 20 * 1024 * MB,
+        monthStartDay: 9,
+        usedThisMonthBytes: 3 * 1024 * MB,
+        cappedBy: 'day',
+        limitBytesPerSec: 5 * MB,
+        metered: true,
         speedBytesPerSec: 0,
         inflight: 0,
         resting: false
       }
     ],
-    advice: [],
+    advice: [
+      { id: 'windows-drops-wifi', kind: 'windows-drops-wifi', fixable: true },
+      {
+        id: 'same-line:Ethernet+Wi-Fi',
+        kind: 'same-line',
+        fixable: false,
+        networkIds: ['Ethernet', 'Wi-Fi'],
+        sure: true
+      }
+    ],
     update: null,
     canStartAtLogin: true
   }
@@ -657,6 +666,9 @@ test('diagnostics hold the status, the networks, the hosts line and the logs', (
     'hosts entry: set',
     'hint: try-lan',
     '- Phone (USB tethering) [Ethernet 3] usb 192.168.42.17: capped',
+    'this month 3072.0 MB of 20480.0 MB from day 9, capped by the day; limit 5.0 MB/s; metered: true',
+    '- windows-drops-wifi (fixable)',
+    '- same-line:Ethernet+Wi-Fi',
     '127.0.0.1 lancache.steamcontent.com',
     "couldn't find Steam's content_log.txt",
     'listening on 127.0.0.1:80'
