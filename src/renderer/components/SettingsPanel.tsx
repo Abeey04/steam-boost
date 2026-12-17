@@ -5,6 +5,14 @@ import type { AppState, SettingsPatch } from '../types'
 import { Segmented } from './Segmented'
 import { Switch } from './Switch'
 
+/** What a change in AppSettings.windowsChanges did, in a few words. */
+function changeMade(id: string, state: AppState): string {
+  if (id === 'keep-both') return 'Windows keeps both connections'
+  const networkId = id.slice('behind:'.length)
+  const name = state.networks.find((network) => network.id === networkId)?.label ?? networkId
+  return `${name} is for Steam only`
+}
+
 const LISTEN_ON = [
   { value: 'loopback', label: 'This PC' },
   { value: 'lan', label: 'LAN address' }
@@ -114,6 +122,43 @@ export function SettingsPanel({
         busy={busy !== null}
         onChange={(httpsPassthrough) => change({ httpsPassthrough })}
       />
+
+      {settings.windowsChanges.length > 0 && (
+        <div className="setting stacked">
+          <div>
+            <div className="setting-title">Changes made to Windows</div>
+            <div className="setting-detail">
+              Made from Steam Boost&apos;s advice. Undo asks Windows for permission again, and
+              undoing Keep both connections counts once Windows restarts.
+            </div>
+          </div>
+          <ul className="windows-changes">
+            {settings.windowsChanges.map((id) => {
+              const what = changeMade(id, state)
+              return (
+                <li key={id}>
+                  <span>{what}</span>
+                  <button
+                    type="button"
+                    className="btn"
+                    aria-label={`Undo: ${what}`}
+                    aria-busy={busy === id}
+                    disabled={busy !== null}
+                    onClick={() =>
+                      void run(id, async () => {
+                        await api().undoChange(id)
+                        announce(`Undone: ${what}.`)
+                      })
+                    }
+                  >
+                    {busy === id ? 'Undoing…' : 'Undo'}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
 
       <div className="settings-actions">
         <button

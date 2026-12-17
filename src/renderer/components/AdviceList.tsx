@@ -73,7 +73,7 @@ function words(
               run: () =>
                 fix({
                   title: 'Windows will keep both connections',
-                  text: "Restart Windows for that to count. To undo it, see the website's troubleshooting page."
+                  text: 'Restart Windows for that to count. Settings can undo it.'
                 })
             }
           : undefined
@@ -93,7 +93,7 @@ function words(
               run: () =>
                 fix({
                   title: `${name} is for Steam only now`,
-                  text: "Everything else on this PC uses your other connections. To undo it, see the website's troubleshooting page."
+                  text: 'Everything else on this PC uses your other connections. Settings can undo it.'
                 })
             }
           : undefined

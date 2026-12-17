@@ -194,7 +194,8 @@ test('settings written by 0.2.2 load unchanged, with the new ones as they come',
   assert.deepEqual(sanitizeSettings(JSON.parse(JSON.stringify(old))), {
     ...old,
     notifications: true,
-    dismissedAdvice: []
+    dismissedAdvice: [],
+    windowsChanges: []
   })
 })
 

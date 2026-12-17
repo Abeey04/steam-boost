@@ -9,6 +9,7 @@ export const IPC = {
   getHistory: 'history:get',
   dismissAdvice: 'advice:dismiss',
   fixAdvice: 'advice:fix',
+  undoChange: 'change:undo',
   retry: 'boost:retry',
   setUp: 'hosts:set-up',
   tearDown: 'hosts:tear-down',

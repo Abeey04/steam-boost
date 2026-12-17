@@ -47,7 +47,8 @@
       startAtLogin: false,
       closeToTray: true,
       notifications: true,
-      dismissedAdvice: []
+      dismissedAdvice: [],
+      windowsChanges: []
     },
     boost: {
       state: 'on',
@@ -554,7 +555,24 @@
             "Windows' setting wasn't changed: the administrator prompt was declined or failed."
           )
         }
-        if (params.get('fix') !== 'cancel') advice = advice.filter((a) => a.id !== id)
+        if (params.get('fix') !== 'cancel') {
+          const fixed = advice.find((a) => a.id === id)
+          advice = advice.filter((a) => a.id !== id)
+          if (fixed?.kind === 'windows-drops-wifi') state.settings.windowsChanges.push('keep-both')
+          if (fixed?.kind === 'metered-is-default') {
+            state.settings.windowsChanges.push(`behind:${fixed.networkId}`)
+          }
+        }
+        emit()
+      }, 1500),
+    undoChange: (id) =>
+      later(() => {
+        if (params.get('fix') === 'fail') {
+          throw new Error(
+            "Windows' setting wasn't changed: the administrator prompt was declined or failed."
+          )
+        }
+        state.settings.windowsChanges = state.settings.windowsChanges.filter((c) => c !== id)
         emit()
       }, 1500),
     retry: () => later(() => emit()),

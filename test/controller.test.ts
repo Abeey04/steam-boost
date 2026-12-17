@@ -13,7 +13,12 @@ import {
 } from '../src/main/boostController'
 import type { ConnectionDetails } from '../src/main/network/details'
 import { noticeFor } from '../src/main/notices'
-import { DEFAULT_SETTINGS, withDismissed } from '../src/main/settings'
+import {
+  DEFAULT_SETTINGS,
+  sanitizeSettings,
+  withDismissed,
+  withWindowsChange
+} from '../src/main/settings'
 import { withEntry } from '../src/main/steam/hostsFile'
 import { UsageBook } from '../src/main/usage'
 import {
@@ -637,4 +642,54 @@ test('what notifications say', () => {
     title: 'Phone has used its monthly cap',
     body: 'Steam Boost leaves it alone until its month starts again. The other connections carry on.'
   })
+})
+
+test('a change made to Windows is taken back behind the administrator prompt', async () => {
+  const usb: NetworkInterfaceInfo = { ...phone, index: 17 }
+  const asked: string[] = []
+  const controller = controllerWith({
+    platform: 'win32',
+    settings: () => ({ ...DEFAULT_SETTINGS, enabled: false }),
+    networks: () => [usb, fibre],
+    keepsOneConnection: async () => true,
+    keepBothConnections: async (keepBoth) => {
+      asked.push(`keep both: ${keepBoth}`)
+    },
+    putBehindOthers: async (index, behind) => {
+      asked.push(`put ${index} behind: ${behind}`)
+    }
+  })
+  await controller.start()
+  try {
+    await controller.undoChange('keep-both')
+    await controller.undoChange(`behind:${usb.id}`)
+    assert.deepEqual(asked, ['keep both: false', `put 17 behind: false`])
+    // Unplugged: it can't be found to be asked about.
+    await assert.rejects(controller.undoChange('behind:gone'), /Connect it again/)
+    await assert.rejects(controller.undoChange('format c:'), /isn't a change Steam Boost made/)
+    assert.equal(asked.length, 2)
+  } finally {
+    await controller.stop()
+  }
+})
+
+test('the changes made to Windows are kept in settings, once each, and only while made', () => {
+  let settings = withWindowsChange(DEFAULT_SETTINGS, 'keep-both', true)
+  settings = withWindowsChange(settings, 'behind:Ethernet 3', true)
+  settings = withWindowsChange(settings, 'keep-both', true)
+  assert.deepEqual(settings.windowsChanges, ['behind:Ethernet 3', 'keep-both'])
+  assert.deepEqual(withWindowsChange(settings, 'keep-both', false).windowsChanges, [
+    'behind:Ethernet 3'
+  ])
+  // What 0.3.0 wrote has none; junk is dropped.
+  const { windowsChanges: _none, ...older } = DEFAULT_SETTINGS
+  assert.deepEqual(
+    withWindowsChange({ ...older, windowsChanges: [] }, 'x', false).windowsChanges,
+    []
+  )
+  assert.deepEqual(
+    sanitizeSettings({ ...DEFAULT_SETTINGS, windowsChanges: [1, '', 'keep-both', null] })
+      .windowsChanges,
+    ['keep-both']
+  )
 })

@@ -1529,3 +1529,20 @@ main {
     fill-opacity: 0.4;
   }
 }
+
+/* Changes made to Windows, each with its Undo (SettingsPanel). */
+.windows-changes {
+  align-self: stretch;
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.windows-changes li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

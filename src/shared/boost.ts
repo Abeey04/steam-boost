@@ -111,6 +111,10 @@ export interface AppSettings {
   notifications: boolean
   /** Advice waved away for good, by id (Advice.id). */
   dismissedAdvice: string[]
+  /** Changes to Windows made through fixAdvice, which Settings offers to undo: 'keep-both' (Windows
+   * keeps both connections), or 'behind:' and a network id (that connection put behind the
+   * others, for Steam only). */
+  windowsChanges: string[]
 }
 
 /** Something in the way of a faster download, or of a phone's data, that the person at the PC can
@@ -235,7 +239,9 @@ export interface NetworkPatch {
   name?: string | null
 }
 
-export type SettingsPatch = Partial<Omit<AppSettings, 'networks' | 'dismissedAdvice'>>
+export type SettingsPatch = Partial<
+  Omit<AppSettings, 'networks' | 'dismissedAdvice' | 'windowsChanges'>
+>
 
 /** - restarted: Steam exited and was started again.
  * - started: Steam wasn't running; it was started.
@@ -257,6 +263,9 @@ export interface SteamBoostApi {
   /** Puts right what a fixable advice is about, behind the OS's administrator prompt. Rejects with
    * a message to show when it couldn't. */
   fixAdvice(id: string): Promise<void>
+  /** Takes back a change in AppSettings.windowsChanges, behind the OS's administrator prompt.
+   * Rejects with a message to show when it couldn't. */
+  undoChange(id: string): Promise<void>
   /** Starts the boost again after it couldn't (port 80 was taken, say). */
   retry(): Promise<void>
   /** Points Steam here: one hosts-file line, behind the OS's administrator prompt. Rejects with a

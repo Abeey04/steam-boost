@@ -26,7 +26,13 @@ import { initLog, log, logDirectory, recentLog } from './logger'
 import { noticeFor } from './notices'
 import { NetworkMonitor } from './network/interfaces'
 import { speedReport, systemName } from './report'
-import { SettingsStore, withDismissed, withNetwork, withSettings } from './settings'
+import {
+  SettingsStore,
+  withDismissed,
+  withNetwork,
+  withSettings,
+  withWindowsChange
+} from './settings'
 import { findSteamDir, readContentLogTail } from './steam/contentLog'
 import { editHostsElevated } from './steam/elevatedHosts'
 import { findGameArt } from './steam/games'
@@ -235,7 +241,18 @@ function registerIpc(store: SettingsStore, boost: BoostController): void {
     boost.showAgain()
   })
   ipcMain.handle(IPC.fixAdvice, async (_event, id: unknown) => {
-    if (typeof id === 'string' && id) await boost.fixAdvice(id)
+    if (typeof id !== 'string' || !id) return
+    const change = await boost.fixAdvice(id)
+    if (change) {
+      await store.set(withWindowsChange(store.current, change, true))
+      boost.showAgain()
+    }
+  })
+  ipcMain.handle(IPC.undoChange, async (_event, id: unknown) => {
+    if (typeof id !== 'string' || !store.current.windowsChanges.includes(id)) return
+    await boost.undoChange(id)
+    await store.set(withWindowsChange(store.current, id, false))
+    boost.showAgain()
   })
   ipcMain.handle(IPC.retry, () => boost.apply(true))
   ipcMain.handle(IPC.setUp, () => boost.setUp())

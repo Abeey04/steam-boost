@@ -351,3 +351,17 @@ test("a fix that's called off leaves the advice as it was", async ({ page }) => 
   await expect(page.getByText('Windows will keep both connections')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Keep both connections' })).toBeFocused()
 })
+
+test('a change made to Windows can be undone from Settings', async ({ page }) => {
+  await open(page, 'drops-wifi')
+  await page.getByRole('button', { name: 'Keep both connections' }).click()
+  await settle(page)
+  await page.locator('details.settings summary').click()
+  const change = page.locator('.windows-changes li')
+  await expect(change).toHaveText(/Windows keeps both connections/)
+  await expect(page.locator('details.settings')).toHaveScreenshot('windows-changes-light.png')
+  await change.getByRole('button', { name: 'Undo: Windows keeps both connections' }).click()
+  await expect(change.getByRole('button', { name: /Undo/ })).toHaveText('Undoing…')
+  await settle(page)
+  await expect(page.locator('.windows-changes')).toHaveCount(0)
+})

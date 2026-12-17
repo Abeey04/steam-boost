@@ -18,6 +18,7 @@ const api: SteamBoostApi = {
   getHistory: () => ipcRenderer.invoke(IPC.getHistory) as Promise<SpeedSample[]>,
   dismissAdvice: (id) => ipcRenderer.invoke(IPC.dismissAdvice, id),
   fixAdvice: (id) => ipcRenderer.invoke(IPC.fixAdvice, id),
+  undoChange: (id) => ipcRenderer.invoke(IPC.undoChange, id),
   retry: () => ipcRenderer.invoke(IPC.retry),
   setUp: () => ipcRenderer.invoke(IPC.setUp),
   tearDown: () => ipcRenderer.invoke(IPC.tearDown),

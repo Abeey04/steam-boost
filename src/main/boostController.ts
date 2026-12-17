@@ -95,8 +95,8 @@ export interface BoostControllerDeps {
   keepsOneConnection?: () => Promise<boolean | null>
   /** The two changes advice can make, behind the administrator prompt (network/windowsPolicy.ts).
    * Each rejects with a sentence to show when it didn't take. */
-  keepBothConnections?: () => Promise<void>
-  putBehindOthers?: (index: number) => Promise<void>
+  keepBothConnections?: (keepBoth: boolean) => Promise<void>
+  putBehindOthers?: (index: number, behind: boolean) => Promise<void>
   steamRunning?: () => Promise<boolean | null>
   steamDir?: () => Promise<string | null>
   readHosts?: () => Promise<string>
@@ -303,20 +303,23 @@ export class BoostController {
   /** Puts right what advice `id` is about, behind the administrator prompt, then looks again: the
    * advice goes once it's so, not before. Rejects with a sentence to show when it couldn't, a
    * prompt that was declined included, as setUp does. Advice that has gone meanwhile: nothing to
-   * do. */
-  async fixAdvice(id: string): Promise<void> {
+   * do. Resolves with the change made to Windows, for AppSettings.windowsChanges. */
+  async fixAdvice(id: string): Promise<string | null> {
     const advice = this.current.advice.find((one) => one.id === id)
-    if (!advice) return
+    if (!advice) return null
     if (!advice.fixable) throw new Error("That can't be changed from Steam Boost.")
     this.deps.log(`advice: changing what ${id} is about`)
+    let change: string | null = null
     try {
       if (advice.kind === 'windows-drops-wifi') {
-        await (this.deps.keepBothConnections ?? (() => keepBothConnections(true)))()
+        await this.keepBoth(true)
+        change = 'keep-both'
       } else if (advice.kind === 'metered-is-default') {
         const { networkId } = advice
         const index = this.deps.networks()?.find((iface) => iface.id === networkId)?.index
         if (index === undefined) throw new Error('That connection has gone.')
-        await (this.deps.putBehindOthers ?? ((at: number) => putBehindOthers(at, true)))(index)
+        await this.putBehind(index, true)
+        change = `behind:${networkId}`
       }
     } catch (error) {
       this.deps.log(`advice: ${id} wasn't changed: ${String(error)}`)
@@ -330,6 +333,43 @@ export class BoostController {
       throw new Error('That was changed, but Windows still does it.')
     }
     this.deps.log(`advice: ${id} changed`)
+    return change
+  }
+
+  /** Takes back change `id`, as fixAdvice made it (AppSettings.windowsChanges), behind the
+   * administrator prompt. Rejects with a sentence to show when it couldn't. */
+  async undoChange(id: string): Promise<void> {
+    this.deps.log(`advice: undoing ${id}`)
+    try {
+      if (id === 'keep-both') {
+        await this.keepBoth(false)
+      } else if (id.startsWith('behind:')) {
+        // By name: Windows may have numbered the adapter differently since.
+        const networkId = id.slice('behind:'.length)
+        const index = this.deps.networks()?.find((iface) => iface.id === networkId)?.index
+        if (index === undefined) {
+          throw new Error('Connect it again to undo this: Windows keeps the setting with it.')
+        }
+        await this.putBehind(index, false)
+      } else {
+        throw new Error("That isn't a change Steam Boost made.")
+      }
+    } catch (error) {
+      this.deps.log(`advice: ${id} wasn't undone: ${String(error)}`)
+      throw error instanceof Error ? error : new Error(String(error))
+    } finally {
+      await Promise.all([this.refreshPolicy(), this.refreshRoutes()])
+      this.emit(true)
+    }
+    this.deps.log(`advice: ${id} undone`)
+  }
+
+  private keepBoth(keepBoth: boolean): Promise<void> {
+    return (this.deps.keepBothConnections ?? keepBothConnections)(keepBoth)
+  }
+
+  private putBehind(index: number, behind: boolean): Promise<void> {
+    return (this.deps.putBehindOthers ?? putBehindOthers)(index, behind)
   }
 
   /** The computer has woken up: what the engine had under way went to sleep with the networks. */

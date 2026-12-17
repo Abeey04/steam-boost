@@ -12,7 +12,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   startAtLogin: false,
   closeToTray: true,
   notifications: true,
-  dismissedAdvice: []
+  dismissedAdvice: [],
+  windowsChanges: []
 }
 
 const MAX_NETWORKS = 64
@@ -91,7 +92,7 @@ function sanitizeNetworks(value: unknown): Record<string, NetworkSettings> {
   return networks
 }
 
-function sanitizeDismissed(value: unknown): string[] {
+function sanitizeIds(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   const ids = value.filter(
     (id): id is string =>
@@ -112,20 +113,27 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     startAtLogin: bool('startAtLogin'),
     closeToTray: bool('closeToTray'),
     notifications: bool('notifications'),
-    dismissedAdvice: sanitizeDismissed(input['dismissedAdvice'])
+    dismissedAdvice: sanitizeIds(input['dismissedAdvice']),
+    windowsChanges: sanitizeIds(input['windowsChanges'])
   }
 }
 
 /** `settings` with `patch` taken in; anything in it that doesn't belong is dropped. */
 export function withSettings(settings: AppSettings, patch: SettingsPatch): AppSettings {
   const { networks: _ignored, ...rest } = record(patch) as SettingsPatch & { networks?: unknown }
-  const { networks, dismissedAdvice } = settings
-  return sanitizeSettings({ ...settings, ...rest, networks, dismissedAdvice })
+  const { networks, dismissedAdvice, windowsChanges } = settings
+  return sanitizeSettings({ ...settings, ...rest, networks, dismissedAdvice, windowsChanges })
 }
 
 /** `settings` with advice `id` waved away. */
 export function withDismissed(settings: AppSettings, id: string): AppSettings {
   return sanitizeSettings({ ...settings, dismissedAdvice: [...settings.dismissedAdvice, id] })
+}
+
+/** `settings` with change `id` to Windows made, or undone (AppSettings.windowsChanges). */
+export function withWindowsChange(settings: AppSettings, id: string, made: boolean): AppSettings {
+  const others = settings.windowsChanges.filter((one) => one !== id)
+  return sanitizeSettings({ ...settings, windowsChanges: made ? [...others, id] : others })
 }
 
 /** What a patch takes back to its default with null. */
