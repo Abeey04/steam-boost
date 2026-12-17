@@ -20,9 +20,10 @@ import type { AppState, NetworkPatch, SettingsPatch, UpdateInfo } from '../share
 import { IPC } from '../shared/ipc'
 import { OPENABLE_PREFIXES, PROJECT } from '../shared/project'
 import { WindowsUpdater } from './autoUpdate'
-import { BoostController } from './boostController'
+import { BoostController, type ControllerEvent } from './boostController'
 import { diagnosticsReport } from './diagnostics'
 import { initLog, log, logDirectory, recentLog } from './logger'
+import { noticeFor } from './notices'
 import { NetworkMonitor } from './network/interfaces'
 import { speedReport, systemName } from './report'
 import { SettingsStore, withDismissed, withNetwork, withSettings } from './settings'
@@ -121,6 +122,16 @@ function currentState(): AppState | null {
   }
 }
 
+/** Says what happened, if the settings say to and the window isn't there to show it. A click opens
+ * the window. */
+function notify(event: ControllerEvent): void {
+  if (!settings?.current.notifications || !Notification.isSupported()) return
+  if (window && !window.isDestroyed() && window.isVisible() && !window.isMinimized()) return
+  const notice = new Notification(noticeFor(event))
+  notice.on('click', () => showWindow())
+  notice.show()
+}
+
 function broadcast(): void {
   const state = currentState()
   if (!state) return
@@ -157,7 +168,8 @@ async function main(): Promise<void> {
     log: (line) => log(line),
     // Made-up test networks have no routes, routers or data plans to look up.
     defaultRoutes: usingTestNetworks() ? async () => null : undefined,
-    connectionDetails: usingTestNetworks() ? async () => new Map() : undefined
+    connectionDetails: usingTestNetworks() ? async () => new Map() : undefined,
+    onEvent: notify
   }))
 
   registerIpc(store, boost)

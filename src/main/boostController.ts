@@ -33,6 +33,7 @@ import {
   currentDownload,
   findAppManifest,
   steamLibraries,
+  updateEnds,
   type LoggedDownload
 } from './steam/games'
 import { SpeedLimits } from './speedLimits'
@@ -63,6 +64,10 @@ const DETAILS_EVERY_TICKS = 5 * 60
 /** And once more this long after a change: Windows takes a moment to make up its mind about a
  * network it has just joined. */
 const DETAILS_AGAIN_TICKS = 15
+/** Steamworks Common Redistributables: what Steam fetches beside games, not a game of its own. */
+const REDISTRIBUTABLES = 228980
+/** A download followed for less than this isn't worth a word when it's done. */
+const TOLD_AFTER_MS = 60_000
 /** After it couldn't start (port 80 taken, say), it tries again this often by itself. */
 const RETRY_EVERY_TICKS = 30
 /** How long the program found holding the port is taken as still holding it. */
@@ -102,7 +107,21 @@ export interface BoostControllerDeps {
   portOwner?: (port: number) => Promise<PortOwner | null>
   /** Handed to the engine as they are: ports and test seams. */
   engine?: Partial<SteamBoostOptions>
+  /** Something worth a notification happened. */
+  onEvent?: (event: ControllerEvent) => void
 }
+
+/** What's worth telling someone who isn't looking at the window. */
+export type ControllerEvent =
+  | {
+      kind: 'download-finished'
+      name: string
+      /** How long it took, and what the boost saved of that: null when that isn't known for sure, as
+       * for a download that started before Steam Boost did. */
+      seconds: number | null
+      savedSeconds: number | null
+    }
+  | { kind: 'cap-reached'; label: string; cappedBy: 'day' | 'month' }
 
 interface Checks {
   hostsEntry: HostsEntry
@@ -131,6 +150,9 @@ interface TrackedGame {
   /** What the boost has carried since it was first seen downloading. */
   carried: number
   savedSeconds: number
+  /** When it was first seen, and whether that was when it started. */
+  since: number
+  sawStart: boolean
 }
 
 /** Rows stay put as networks are switched off or capped: only one without a way out goes last. */
@@ -180,7 +202,10 @@ export class BoostController {
     using: boolean | null
     download: LoggedDownload | null
     rates: LoggedRates | null
+    ends: Map<number, boolean> | null
   } | null = null
+  /** The app the log said was downloading at the last look; undefined: not looked yet. */
+  private loggedBefore: number | null | undefined
   /** The game Steam's log says is downloading, and the folders its manifest may be in. */
   private game: TrackedGame | null = null
   private libraries: string[] | null = null
@@ -556,6 +581,8 @@ export class BoostController {
       setImmediate(() => {
         this.boost?.refreshNetworks()
         this.emit(true)
+        const label = this.current.networks.find((network) => network.id === networkId)?.label
+        this.deps.onEvent?.({ kind: 'cap-reached', label: label ?? networkId, cappedBy: reached })
       })
     }
     // Looked up each time: a limit that's changed counts from the next piece on.
@@ -662,6 +689,9 @@ export class BoostController {
   private async refreshGame(): Promise<void> {
     const dir = this.steamLog?.dir
     const logged = this.steamLog?.download ?? null
+    const before = this.loggedBefore
+    this.loggedBefore = logged?.appId ?? null
+    if (this.game && this.game.appId !== logged?.appId) this.gameEnded(this.game)
     if (!dir || !logged) {
       this.game = null
       return
@@ -669,6 +699,9 @@ export class BoostController {
     const game = this.game
     if (game?.appId !== logged.appId) {
       this.game = {
+        since: Date.now(),
+        // Seen to start from nothing: what it took, and saved, is known for all of it.
+        sawStart: before !== undefined && before !== logged.appId && logged.startedBytes === 0,
         appId: logged.appId,
         name: null,
         startedBytes: logged.startedBytes ?? 0,
@@ -698,6 +731,22 @@ export class BoostController {
     }
   }
 
+  /** Tells of a game that Steam's log says finished, not one it paused. */
+  private gameEnded(game: TrackedGame, now = Date.now()): void {
+    const finished = this.steamLog?.ends?.get(game.appId) === true
+    if (!finished || !game.name || game.appId === REDISTRIBUTABLES) return
+    if (now - game.since < TOLD_AFTER_MS) return
+    const seconds = game.sawStart ? Math.round((now - game.since) / 1000) : null
+    const saved = Math.round(game.savedSeconds)
+    this.deps.log(`${game.name} (${game.appId}) finished downloading`)
+    this.deps.onEvent?.({
+      kind: 'download-finished',
+      name: game.name,
+      seconds,
+      savedSeconds: seconds !== null && saved >= 60 ? saved : null
+    })
+  }
+
   private gameView(): GameDownload | null {
     const game = this.game
     if (!game?.name) return null
@@ -719,7 +768,8 @@ export class BoostController {
       mtimeMs: -1,
       using: null,
       download: null,
-      rates: null
+      rates: null,
+      ends: null
     }
     const { dir } = this.steamLog
     if (!dir) return null
@@ -733,6 +783,7 @@ export class BoostController {
           text === null ? null : sightings[sightings.length - 1]?.address === address
         this.steamLog.download = text ? currentDownload(text) : null
         this.steamLog.rates = text ? loggedRates(text) : null
+        this.steamLog.ends = text ? updateEnds(text) : null
       }
       return this.steamLog.using
     } catch {

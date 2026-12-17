@@ -6,8 +6,13 @@ import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { HISTORY_SECONDS, type AppSettings } from '../src/shared/boost'
 import type { NetworkInterfaceInfo } from '../src/shared/network'
-import { BoostController, type BoostControllerDeps } from '../src/main/boostController'
+import {
+  BoostController,
+  type BoostControllerDeps,
+  type ControllerEvent
+} from '../src/main/boostController'
 import type { ConnectionDetails } from '../src/main/network/details'
+import { noticeFor } from '../src/main/notices'
 import { DEFAULT_SETTINGS, withDismissed } from '../src/main/settings'
 import { withEntry } from '../src/main/steam/hostsFile'
 import { UsageBook } from '../src/main/usage'
@@ -556,4 +561,78 @@ test('what advice is about is changed behind the administrator prompt, and looke
   } finally {
     await controller.stop()
   }
+})
+
+// --- Notifications ----------------------------------------------------------------------------------
+
+test('a finished download is told of once, and a paused one not at all', async (t) => {
+  const clock = fakeClock(t)
+  const steamDir = mkdtempSync(join(tmpdir(), 'steam-boost-done-'))
+  mkdirSync(join(steamDir, 'logs'))
+  mkdirSync(join(steamDir, 'steamapps'))
+  writeFileSync(
+    join(steamDir, 'steamapps', 'appmanifest_570.acf'),
+    '"AppState"\n{\n\t"appid"\t\t"570"\n\t"name"\t\t"Dota 2"\n}\n'
+  )
+  const log = join(steamDir, 'logs', 'content_log.txt')
+  writeFileSync(log, '[2026-12-17 11:00:00] AppID 440 App update changed : None\n')
+  const events: ControllerEvent[] = []
+  const controller = controllerWith({
+    settings: () => ({ ...DEFAULT_SETTINGS, enabled: false }),
+    steamDir: async () => steamDir,
+    onEvent: (event) => events.push(event)
+  })
+  const logged = async (...lines: string[]): Promise<void> => {
+    appendFileSync(log, lines.map((line) => `[2026-12-17 12:00:00] AppID 570 ${line}\n`).join(''))
+    await controller.refresh()
+  }
+  try {
+    await controller.start()
+    await controller.refresh()
+    await logged('update started : download 0/9000000', 'App update changed : Running Update,')
+    await clock.pass(25 * 60)
+    await logged('finished update, 3 mounted depots (BuildID 1)', 'App update changed : None')
+    await controller.refresh()
+    assert.deepEqual(events, [
+      { kind: 'download-finished', name: 'Dota 2', seconds: 25 * 60, savedSeconds: null }
+    ])
+
+    // Picked up halfway, and paused: nothing. Then finished: how long it took isn't known.
+    await logged('update started : download 5/9000000', 'App update changed : Running Update,')
+    await clock.pass(5 * 60)
+    await logged('update canceled : Disabled (Suspended)', 'App update changed : None')
+    assert.equal(events.length, 1)
+    await logged('update started : download 7/9000000', 'App update changed : Running Update,')
+    await clock.pass(5 * 60)
+    await logged('finished update, 3 mounted depots (BuildID 2)', 'App update changed : None')
+    assert.deepEqual(events.at(-1), {
+      kind: 'download-finished',
+      name: 'Dota 2',
+      seconds: null,
+      savedSeconds: null
+    })
+    assert.equal(events.length, 2)
+  } finally {
+    await controller.stop()
+    rmSync(steamDir, { recursive: true, force: true })
+  }
+})
+
+test('what notifications say', () => {
+  assert.deepEqual(
+    noticeFor({ kind: 'download-finished', name: 'Dota 2', seconds: 4500, savedSeconds: 1260 }),
+    {
+      title: 'Dota 2 has finished downloading',
+      body: 'It took 1 hour 15 minutes. Boosting saved about 21 minutes.'
+    }
+  )
+  assert.equal(
+    noticeFor({ kind: 'download-finished', name: 'Dota 2', seconds: null, savedSeconds: null })
+      .body,
+    'Ready to play.'
+  )
+  assert.deepEqual(noticeFor({ kind: 'cap-reached', label: 'Phone', cappedBy: 'month' }), {
+    title: 'Phone has used its monthly cap',
+    body: 'Steam Boost leaves it alone until its month starts again. The other connections carry on.'
+  })
 })

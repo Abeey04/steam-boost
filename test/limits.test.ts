@@ -207,6 +207,10 @@ test('a network that uses its monthly cap is let go of, and still is after a res
   }
   let usage = await UsageBook.load(path, () => now)
   let controller = controllerFor(cdn.port, settings, usage)
+  const events: unknown[] = []
+  ;(controller as unknown as { deps: { onEvent: (event: unknown) => void } }).deps.onEvent = (
+    event
+  ) => events.push(event)
   try {
     await controller.start()
     assert.equal(viewOf(controller, 'phone').role, 'active')
@@ -221,6 +225,9 @@ test('a network that uses its monthly cap is let go of, and still is after a res
     assert.deepEqual([role, cappedBy], ['capped', 'month'])
     assert.equal(usedThisMonthBytes, used)
     assert.equal(usedTodayBytes, used - 10 * MB)
+    assert.deepEqual(events, [
+      { kind: 'cap-reached', label: 'Phone or USB adapter', cappedBy: 'month' }
+    ])
     await usage.save()
     await controller.stop()
 
