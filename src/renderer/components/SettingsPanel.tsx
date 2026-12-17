@@ -55,7 +55,31 @@ export function SettingsPanel({
         <ChevronIcon size={16} className="chevron" />
       </summary>
 
-      <div className="setting">
+      {state.canStartAtLogin && (
+        <ToggleRow
+          title={state.platform === 'darwin' ? 'Open at login' : 'Start with Windows'}
+          detail="Starts in the tray, so the boost is there whenever Steam downloads."
+          checked={settings.startAtLogin}
+          disabled={busy !== null}
+          onChange={(startAtLogin) => change({ startAtLogin })}
+        />
+      )}
+      <ToggleRow
+        title="Keep running in the tray"
+        detail="Closing the window leaves the boost on. Quit from the tray icon."
+        checked={settings.closeToTray}
+        disabled={busy !== null}
+        onChange={(closeToTray) => change({ closeToTray })}
+      />
+      <ToggleRow
+        title="Notifications"
+        detail="Tell me when a download finishes or a connection reaches its cap."
+        checked={settings.notifications}
+        disabled={busy !== null}
+        onChange={(notifications) => change({ notifications })}
+      />
+
+      <div className="setting stacked">
         <div>
           <div className="setting-title">Listen on</div>
           <div className="setting-detail">
@@ -78,22 +102,6 @@ export function SettingsPanel({
         checked={settings.httpsPassthrough}
         disabled={busy !== null}
         onChange={(httpsPassthrough) => change({ httpsPassthrough })}
-      />
-      {state.canStartAtLogin && (
-        <ToggleRow
-          title={state.platform === 'darwin' ? 'Open at login' : 'Start with Windows'}
-          detail="Starts in the tray, so the boost is there whenever Steam downloads."
-          checked={settings.startAtLogin}
-          disabled={busy !== null}
-          onChange={(startAtLogin) => change({ startAtLogin })}
-        />
-      )}
-      <ToggleRow
-        title="Keep running in the tray"
-        detail="Closing the window leaves the boost on. Quit from the tray icon."
-        checked={settings.closeToTray}
-        disabled={busy !== null}
-        onChange={(closeToTray) => change({ closeToTray })}
       />
 
       <div className="settings-actions">

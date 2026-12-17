@@ -189,6 +189,18 @@ test('speeds are shown in the unit picked, limits are typed in it, and it stays 
   await expect(page.locator('.speed p')).toHaveText(/Mbps$/)
 })
 
+test('settings: the everyday ones first, and notifications can be turned off', async ({ page }) => {
+  const errors = await open(page, 'ready')
+  await page.getByRole('heading', { name: 'Settings' }).click()
+  await expect(page).toHaveScreenshot('settings-open-light.png', { fullPage: true })
+  const notifications = page.getByRole('switch', { name: 'Notifications' })
+  await expect(notifications).toBeChecked()
+  await notifications.click()
+  await settle(page)
+  await expect(notifications).not.toBeChecked()
+  expect(errors).toEqual([])
+})
+
 test('one piece of advice is open at a time, and one put away stays away', async ({ page }) => {
   await open(page, 'advice')
   const first = page.getByRole('button', { name: 'Everything on this PC is using' })

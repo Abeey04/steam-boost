@@ -1266,6 +1266,13 @@ main {
   border-top: 1px solid var(--line);
 }
 
+/* What it's set with is as wide as the text it would squeeze. */
+.setting.stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
 .setting-title {
   font-weight: 650;
 }
