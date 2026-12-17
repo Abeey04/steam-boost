@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { Agent, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -9,7 +10,8 @@ import { BoostController } from '../src/main/boostController'
 import { DEFAULT_SETTINGS, withNetwork } from '../src/main/settings'
 import { SpeedLimits } from '../src/main/speedLimits'
 import { UsageBook } from '../src/main/usage'
-import { loopbackNetwork, MB, runSteamClient, startMockCdn } from './fixtures'
+import { STEAM_USER_AGENT } from '../src/main/steam/steamHosts'
+import { CDN_HOST, loopbackNetwork, MB, runSteamClient, startMockCdn } from './fixtures'
 
 // What a connection may carry: so much a day, so much a month, so much a second.
 
@@ -273,4 +275,45 @@ test('the view says which cap stopped a network, and only when one did', async (
   assert.equal(viewOf(controller, 'phone').limitBytesPerSec, null)
   await capped({ limitBytesPerSec: 3 * MB })
   assert.equal(viewOf(controller, 'phone').limitBytesPerSec, 3 * MB)
+})
+
+test('on a limited network, Steam gets each piece as it comes, not all of them at the end', async () => {
+  const cdn = await startMockCdn({
+    links: { '127.0.0.3': { bytesPerSec: 2000 * MB, latencyMs: 2 } }
+  })
+  // The slowest limit there is (1 is raised to it), and Steam asking for eight pieces at once.
+  const settings = { current: withNetwork(DEFAULT_SETTINGS, 'phone', { limitBytesPerSec: 1 }) }
+  const controller = controllerFor(cdn.port, settings, new UsageBook(null), [phone])
+  const agent = new Agent({ keepAlive: true, maxSockets: 8 })
+  try {
+    await controller.start()
+    const port = portOf(controller)
+    const start = performance.now()
+    /** When the answer to one of Steam's requests starts. */
+    const answered = (id: string): Promise<number> =>
+      new Promise((resolve, reject) => {
+        const req = request(
+          {
+            host: '127.0.0.1',
+            port,
+            path: `/depot/731/chunk/${id}`,
+            agent,
+            headers: { Host: CDN_HOST, 'User-Agent': STEAM_USER_AGENT }
+          },
+          (res) => {
+            resolve(performance.now() - start)
+            res.destroy()
+          }
+        )
+        req.on('error', reject)
+        req.end()
+      })
+    const started = await Promise.all(cdn.ids.slice(0, 8).map(answered))
+    // Held whole, each would start after about 30 s, all at once.
+    for (const ms of started) assert.ok(ms < 3000, `an answer started after ${Math.round(ms)} ms`)
+  } finally {
+    agent.destroy()
+    await controller.stop()
+    await cdn.close()
+  }
 })

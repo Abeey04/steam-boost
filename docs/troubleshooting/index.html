@@ -217,8 +217,10 @@ tasklist /FI "PID eq &lt;pid&gt;"</code></pre>
           </p>
           <pre><code>reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\WcmSvc\GroupPolicy" /v fMinimizeConnections /t REG_DWORD /d 0 /f</code></pre>
           <p>
-            It sets a Windows policy value. Deleting the value puts Windows back to its default.
+            Either way, it sets a Windows policy value. To put Windows back to its default, delete
+            the value, as administrator, and restart Windows:
           </p>
+          <pre><code>reg delete "HKLM\SOFTWARE\Policies\Microsoft\Windows\WcmSvc\GroupPolicy" /v fMinimizeConnections /f</code></pre>
 
           <h3 id="all-over-phone">Everything goes over the phone, Steam Boost or not</h3>
           <p>
@@ -230,8 +232,10 @@ tasklist /FI "PID eq &lt;pid&gt;"</code></pre>
           <pre><code>Set-NetIPInterface -InterfaceAlias "Ethernet 3" -InterfaceMetric 500</code></pre>
           <p>
             Steam Boost still uses the phone: it binds to each adapter directly, so a worse metric
-            doesn't stop it.
+            doesn't stop it. Windows remembers the metric for that adapter. To hand the choice back
+            to Windows, whichever way it was set:
           </p>
+          <pre><code>Set-NetIPInterface -InterfaceAlias "Ethernet 3" -AutomaticMetric Enabled</code></pre>
 
           <h2 id="smartscreen">The SmartScreen warning</h2>
           <p>

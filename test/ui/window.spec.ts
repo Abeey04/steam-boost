@@ -330,7 +330,7 @@ test('a fix says it waits for Windows, then what to do next', async ({ page }) =
   await settle(page)
   const card = page.locator('.advice')
   await expect(card.getByText('Windows will keep both connections')).toBeVisible()
-  await expect(card.getByText('Restart Windows for that to count.')).toBeVisible()
+  await expect(card.getByText(/^Restart Windows for that to count\./)).toBeVisible()
 })
 
 test('a fix that fails says why where it was asked for, and can be tried again', async ({

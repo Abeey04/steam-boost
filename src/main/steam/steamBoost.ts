@@ -812,7 +812,10 @@ export class SteamBoost {
         if (kept >= ERROR_BODY_BYTES) return refuse()
       } else {
         chunks.push(chunk)
-        if (received > this.bufferLimit) commit()
+        // Held to a speed limit, Steam gets it as it comes, as from a line that slow. Held whole,
+        // every piece it asked for at once would share the limit and arrive at the same moment, long
+        // after it asked: past what Steam waits for, at the slowest limits.
+        if (received > this.bufferLimit || wait > 0) commit()
       }
       if (wait > 0) {
         this.dispatcher.noHedges(exchange.jobId)
