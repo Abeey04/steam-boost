@@ -709,7 +709,7 @@ async function updateScenario(options) {
         const state = await cdp.evaluate('window.steamBoost.getState()')
         if (state.version !== oldVersion)
           throw new Error(`The old app says it is ${state.version}.`)
-        if (canonical(state.settings) !== canonical(SEEDED_SETTINGS)) {
+        if (!keepsSeeded(state.settings)) {
           throw new Error(
             `It didn't read the seeded settings (${userDataDir()}): ${JSON.stringify(state.settings)}`
           )
