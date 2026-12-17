@@ -198,7 +198,7 @@ function registerIpc(store: SettingsStore, boost: BoostController): void {
     await boost.refreshNetworks()
     broadcast()
   })
-  ipcMain.handle(IPC.getHistory, () => [])
+  ipcMain.handle(IPC.getHistory, () => boost.history())
   ipcMain.handle(IPC.dismissAdvice, async (_event, id: unknown) => {
     if (typeof id !== 'string' || !id) return
     await store.set(withDismissed(store.current, id))

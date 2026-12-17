@@ -1,16 +1,19 @@
 import { lookup } from 'node:dns/promises'
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type {
-  AppSettings,
-  BoostState,
-  BoostStatus,
-  GameDownload,
-  Hint,
-  HostsEntry,
-  NetworkRole,
-  NetworkSettings,
-  NetworkView
+import {
+  HISTORY_SECONDS,
+  type AppSettings,
+  type BoostState,
+  type BoostStatus,
+  type GameDownload,
+  type Hint,
+  type HostsEntry,
+  type NetworkRole,
+  type NetworkSettings,
+  type NetworkView,
+  type SpeedSample,
+  type SteamBoostNetworkStatus
 } from '../shared/boost'
 import type { NetworkInterfaceInfo } from '../shared/network'
 import { listenAddress, LOOPBACK } from './listenAddress'
@@ -138,6 +141,8 @@ export class BoostController {
   /** Everything carried since the engine last started, by every network it has used. */
   private sessionBytes = 0
   private readonly limits = new SpeedLimits()
+  /** Each network's speed, second by second, for a window that opens later. */
+  private samples: SpeedSample[] = []
   private applying: Promise<void> = Promise.resolve()
   /** What the window shows, as of the last change. */
   current: ControllerView
@@ -209,6 +214,12 @@ export class BoostController {
   /** Where the engine listens now ("127.0.0.1:80"), if it's running. */
   listening(): { http: string | null; tls: string | null } | null {
     return this.boost?.listening() ?? null
+  }
+
+  /** The last HISTORY_SECONDS of speeds, oldest first. By the time, not by how many there are: a
+   * computer that slept has a gap in them, and one whose clock was set back has some ahead of it. */
+  history(now = Date.now()): SpeedSample[] {
+    return this.samples.filter(({ time }) => time <= now && time > now - HISTORY_SECONDS * 1000)
   }
 
   /** Looks at everything again now and tells the window. */
@@ -353,10 +364,8 @@ export class BoostController {
 
   /** A second's worth of time saved: what the other connections carried, at the fastest one's
    * speed, is how much longer the download would have taken on that one alone. */
-  private countSaved(now: number): void {
-    const speeds = (this.boost?.stats(now).networks ?? [])
-      .map((network) => network.speedBytesPerSec)
-      .filter((speed) => speed > 0)
+  private countSaved(networks: readonly SteamBoostNetworkStatus[]): void {
+    const speeds = networks.map((network) => network.speedBytesPerSec).filter((speed) => speed > 0)
     if (speeds.length < 2) return
     const total = speeds.reduce((sum, speed) => sum + speed, 0)
     const seconds = (total / Math.max(...speeds) - 1) * (TICK_MS / 1000)
@@ -366,7 +375,14 @@ export class BoostController {
 
   private tick(): void {
     this.ticks++
-    this.countSaved(Date.now())
+    const now = Date.now()
+    const networks = this.boost?.stats(now).networks ?? []
+    this.countSaved(networks)
+    this.samples = this.history(now)
+    this.samples.push({
+      time: now,
+      speeds: Object.fromEntries(networks.map(({ id, speedBytesPerSec }) => [id, speedBytesPerSec]))
+    })
     if (this.ticks % ROUTES_EVERY_TICKS === 0) void this.refreshRoutes()
     if (this.ticks % CHECK_EVERY_TICKS === 0) void this.runChecks().then(() => this.emit(false))
     else this.emit(false)
