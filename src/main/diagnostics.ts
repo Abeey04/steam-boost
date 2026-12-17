@@ -5,7 +5,8 @@ import { cacheLines } from './steam/contentLog'
 // "Copy diagnostics": one block of text with what's needed to look into a problem: versions, the
 // settings, Steam Boost's state, each network, the hosts-file line, what Steam's log says about
 // caches, and the end of Steam Boost's own log. No account details exist to leak: Steam Boost
-// never sees any.
+// never sees any. Nor are the routers' addresses, any hardware address or a Wi-Fi network's name
+// in what the window is told, so they aren't here either.
 
 export interface DiagnosticsInput {
   state: AppState
@@ -45,8 +46,19 @@ export function diagnosticsReport({
       (network) =>
         `- ${network.label} [${network.id}] ${network.kind} ${network.address ?? ''}: ${network.role}` +
         `${network.resting ? ', resting' : ''}; today ${mb(network.usedTodayBytes)}` +
-        `${network.dailyCapBytes ? ` of ${mb(network.dailyCapBytes)}` : ''}`
+        `${network.dailyCapBytes ? ` of ${mb(network.dailyCapBytes)}` : ''}` +
+        `; this month ${mb(network.usedThisMonthBytes)}` +
+        `${network.monthlyCapBytes ? ` of ${mb(network.monthlyCapBytes)}` : ''}` +
+        `${network.monthStartDay !== 1 ? ` from day ${network.monthStartDay}` : ''}` +
+        `${network.cappedBy ? `, capped by the ${network.cappedBy}` : ''}` +
+        `${network.limitBytesPerSec ? `; limit ${mb(network.limitBytesPerSec)}/s` : ''}` +
+        `; metered: ${network.metered ?? 'unknown'}`
     ),
+    '',
+    '## Advice',
+    ...(state.advice.length > 0
+      ? state.advice.map((advice) => `- ${advice.id}${advice.fixable ? ' (fixable)' : ''}`)
+      : ['(none)']),
     '',
     '## Hosts file',
     ...(hostsLines.length > 0 ? hostsLines : ['(no line for lancache.steamcontent.com)']),

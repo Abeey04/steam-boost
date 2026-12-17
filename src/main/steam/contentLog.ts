@@ -60,6 +60,52 @@ export function cacheLines(log: string, limit = 8): string[] {
     .slice(-limit)
 }
 
+/** A speed as Steam logs it: one about every minute while it downloads, of the minute before. */
+export interface LoggedRate {
+  /** In ms since the epoch. */
+  at: number
+  bytesPerSec: number
+}
+
+export interface LoggedRates {
+  /** Oldest first. */
+  rates: LoggedRate[]
+  /** It comes from another computer here: Steam copies a game that one of them already has. */
+  fromPeer: boolean
+}
+
+const STAMP = /^\[(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)\]/
+const RATE = /Current download rate: (\d+(?:\.\d+)?) Mbps/
+const PEER = /Adding peer server|Created peer download interface/
+const UPDATE_ENDED = /AppID \d+ App update changed : None/
+
+/** When a line was logged, which Steam writes in local time. */
+export function loggedAt(line: string): number | null {
+  const match = STAMP.exec(line)
+  if (!match) return null
+  const [year, month, day, hour, minute, second] = match.slice(1).map(Number)
+  return new Date(year, month - 1, day, hour, minute, second).getTime()
+}
+
+/** The speeds Steam logged since the last download ended, paused or done: those of the one under way
+ * now, if one is. */
+export function loggedRates(log: string): LoggedRates {
+  let rates: LoggedRate[] = []
+  let fromPeer = false
+  for (const line of log.split(/\r?\n/)) {
+    if (UPDATE_ENDED.test(line)) {
+      rates = []
+      fromPeer = false
+      continue
+    }
+    if (PEER.test(line)) fromPeer = true
+    const rate = RATE.exec(line)
+    const at = rate && loggedAt(line)
+    if (rate && at !== null) rates.push({ at, bytesPerSec: (Number(rate[1]) * 1_000_000) / 8 })
+  }
+  return { rates, fromPeer }
+}
+
 /** Where Steam is usually installed, most likely first. Written the way `platform` writes paths,
  * whatever OS this runs on. */
 export function steamDirCandidates(

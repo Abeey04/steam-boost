@@ -1,3 +1,4 @@
+import { existsSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { arch, release } from 'node:os'
 import { join } from 'node:path'
@@ -10,16 +11,19 @@ import {
   Menu,
   nativeTheme,
   Notification,
+  powerMonitor,
   screen,
-  shell
+  shell,
+  type Rectangle
 } from 'electron'
 import type { AppState, NetworkPatch, SettingsPatch, UpdateInfo } from '../shared/boost'
 import { IPC } from '../shared/ipc'
 import { OPENABLE_PREFIXES, PROJECT } from '../shared/project'
 import { WindowsUpdater } from './autoUpdate'
-import { BoostController } from './boostController'
+import { BoostController, type ControllerEvent } from './boostController'
 import { diagnosticsReport } from './diagnostics'
 import { initLog, log, logDirectory, recentLog } from './logger'
+import { noticeFor } from './notices'
 import { NetworkMonitor } from './network/interfaces'
 import { speedReport, systemName } from './report'
 import { SettingsStore, withDismissed, withNetwork, withSettings } from './settings'
@@ -31,6 +35,7 @@ import { TRIGGER_HOST } from './steam/steamHosts'
 import { isSteamRunning, restartSteam } from './steamProcess'
 import { allowTestSeams, usingTestNetworks } from './testSeams'
 import { AppTray } from './tray'
+import { taskbarProgress } from './trayText'
 import { checkForUpdate } from './updates'
 import { UsageBook } from './usage'
 
@@ -64,7 +69,9 @@ let updater: WindowsUpdater | null = null
 let steamDir: Promise<string | null> | null = null
 let quitting = false
 let cleanedUp = false
-let trayNoticeShown = false
+/** Where the window was when it was last closed, to open it there again. */
+let lastBounds: Rectangle | null = null
+let shownProgress: number | null = null
 
 if (process.argv.includes(REMOVE_HOSTS_LINE)) {
   void app.whenReady().then(removeHostsLineAndQuit)
@@ -109,16 +116,31 @@ function currentState(): AppState | null {
     settings: settings.current,
     boost: controller.current.boost,
     networks: controller.current.networks,
-    advice: [],
+    advice: controller.current.advice,
     update,
     canStartAtLogin: process.platform === 'win32' || process.platform === 'darwin'
   }
 }
 
+/** Says what happened, if the settings say to and the window isn't there to show it. A click opens
+ * the window. */
+function notify(event: ControllerEvent): void {
+  if (!settings?.current.notifications || !Notification.isSupported()) return
+  if (window && !window.isDestroyed() && window.isVisible() && !window.isMinimized()) return
+  const notice = new Notification(noticeFor(event))
+  notice.on('click', () => showWindow())
+  notice.show()
+}
+
 function broadcast(): void {
   const state = currentState()
   if (!state) return
-  if (window && !window.isDestroyed()) window.webContents.send(IPC.state, state)
+  if (window && !window.isDestroyed()) {
+    window.webContents.send(IPC.state, state)
+    const progress = taskbarProgress(state)
+    if (progress !== shownProgress) window.setProgressBar(progress)
+    shownProgress = progress
+  }
   tray?.update(state)
 }
 
@@ -144,11 +166,19 @@ async function main(): Promise<void> {
     networks: () => monitor.current,
     onChange: broadcast,
     log: (line) => log(line),
-    // Made-up test networks have no routes to look up.
-    defaultRoutes: usingTestNetworks() ? async () => null : undefined
+    // Made-up test networks have no routes, routers or data plans to look up.
+    defaultRoutes: usingTestNetworks() ? async () => null : undefined,
+    connectionDetails: usingTestNetworks() ? async () => new Map() : undefined,
+    onEvent: notify
   }))
 
   registerIpc(store, boost)
+  // Asleep, the networks went, and the engine's timers stood still: it looks at everything afresh.
+  powerMonitor.on('resume', () => {
+    log('woke up')
+    boost.wake()
+    void monitor.refresh()
+  })
   tray = new AppTray(assets(), {
     show: () => showWindow(),
     setEnabled: (enabled) => void changeSettings(store, boost, { enabled }),
@@ -168,7 +198,9 @@ async function main(): Promise<void> {
   await boost.start()
   broadcast()
 
-  setInterval(() => void book.save(), USAGE_SAVE_MS).unref()
+  setInterval(() => {
+    book.save().catch((error: unknown) => log(`couldn't write usage.json: ${String(error)}`))
+  }, USAGE_SAVE_MS).unref()
   setTimeout(() => void lookForUpdate(), 10_000).unref()
   setInterval(() => void lookForUpdate(), UPDATE_CHECK_MS).unref()
 }
@@ -196,13 +228,15 @@ function registerIpc(store: SettingsStore, boost: BoostController): void {
     await boost.refreshNetworks()
     broadcast()
   })
-  ipcMain.handle(IPC.getHistory, () => [])
+  ipcMain.handle(IPC.getHistory, () => boost.history())
   ipcMain.handle(IPC.dismissAdvice, async (_event, id: unknown) => {
     if (typeof id !== 'string' || !id) return
     await store.set(withDismissed(store.current, id))
-    broadcast()
+    boost.showAgain()
   })
-  ipcMain.handle(IPC.fixAdvice, () => undefined)
+  ipcMain.handle(IPC.fixAdvice, async (_event, id: unknown) => {
+    if (typeof id === 'string' && id) await boost.fixAdvice(id)
+  })
   ipcMain.handle(IPC.retry, () => boost.apply(true))
   ipcMain.handle(IPC.setUp, () => boost.setUp())
   ipcMain.handle(IPC.tearDown, () => boost.tearDown())
@@ -268,9 +302,23 @@ async function collectDiagnostics(): Promise<string> {
 function createWindow(show: boolean): BrowserWindow {
   // Tall enough for everything on a big screen; no taller than a small laptop's.
   const { height: available } = screen.getPrimaryDisplay().workAreaSize
+  const last = lastBounds
+  const onScreen =
+    last !== null &&
+    screen
+      .getAllDisplays()
+      .some(
+        ({ workArea: area }) =>
+          last.x < area.x + area.width &&
+          last.x + last.width > area.x &&
+          last.y < area.y + area.height &&
+          last.y + last.height > area.y
+      )
   const win = new BrowserWindow({
     width: 480,
     height: Math.max(560, Math.min(820, available - 40)),
+    // Where it was, unless that screen has gone.
+    ...(onScreen ? last : {}),
     minWidth: 400,
     minHeight: 560,
     show: false,
@@ -296,12 +344,18 @@ function createWindow(show: boolean): BrowserWindow {
   win.once('ready-to-show', () => {
     if (show) win.show()
   })
-  win.on('close', (event) => {
+  // Closed, it's gone, and the memory it took with it; it opens again from the tray where it was.
+  win.on('close', () => {
+    lastBounds = win.getNormalBounds()
     if (quitting || !settings?.current.closeToTray) return
-    event.preventDefault()
-    win.hide()
-    if (!trayNoticeShown && Notification.isSupported()) {
-      trayNoticeShown = true
+    // Said the first time ever, not every time.
+    const said = join(app.getPath('userData'), 'tray-notice-shown')
+    if (!existsSync(said) && Notification.isSupported()) {
+      try {
+        writeFileSync(said, '')
+      } catch {
+        // Then it's said again next time.
+      }
       new Notification({
         title: PROJECT.name,
         body: 'Still running in the tray, so Steam downloads keep their boost. Quit it from the tray icon.'
@@ -319,6 +373,7 @@ function showWindow(): void {
   if (!app.isReady()) return
   if (!window || window.isDestroyed()) {
     window = createWindow(true)
+    shownProgress = null
     return
   }
   if (window.isMinimized()) window.restore()

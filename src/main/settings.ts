@@ -19,10 +19,18 @@ const MAX_NETWORKS = 64
 const MAX_ID_LENGTH = 256
 /** A petabyte a day: anything above is a typo, not a cap. */
 const MAX_CAP_BYTES = 1024 ** 5
+/** The slowest a connection can be told to go, 2 Mbit/s. Steam waits for each piece of a game, about
+ * a megabyte, only so long: any slower and it would give up on the boost and go around it, limit and
+ * all. */
+const MIN_LIMIT_BYTES_PER_SEC = 256 * 1024
+/** A terabyte a second: no connection gets there, so it's no limit at all. */
+const MAX_LIMIT_BYTES_PER_SEC = 1024 ** 4
 /** Characters in a name given to a network: enough for "Mum's phone hotspot", short enough to fit. */
 const MAX_NAME_LENGTH = 40
 /** Advice waved away, by id: one per connection or pair of them, so a few dozen is plenty. */
 const MAX_DISMISSED = 100
+/** An advice names the connections it's about (main/advice.ts), so its id can hold several of theirs. */
+const MAX_ADVICE_ID_LENGTH = 4 * MAX_ID_LENGTH
 
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -34,6 +42,20 @@ export function sanitizeCap(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 1
     ? Math.min(Math.round(value), MAX_CAP_BYTES)
     : undefined
+}
+
+/** A speed limit, in bytes a second. One too low to work is raised to the lowest that does, rather
+ * than dropped, which would let the connection go as fast as it can. */
+export function sanitizeLimit(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.round(Math.min(Math.max(value, MIN_LIMIT_BYTES_PER_SEC), MAX_LIMIT_BYTES_PER_SEC))
+    : undefined
+}
+
+/** The day a month starts on. Undefined for the 1st, which is what it is when nothing says. */
+function sanitizeMonthStart(value: unknown): number | undefined {
+  const day = typeof value === 'number' && Number.isInteger(value) ? value : 1
+  return day > 1 && day <= 31 ? day : undefined
 }
 
 /** A name for a network, on one line and trimmed; undefined when nothing is left of it. */
@@ -53,8 +75,14 @@ function sanitizeNetworks(value: unknown): Record<string, NetworkSettings> {
     const entry: NetworkSettings = {}
     // Kept either way: a virtual adapter is off unless it was switched on.
     if (typeof input['enabled'] === 'boolean') entry.enabled = input['enabled']
-    const cap = sanitizeCap(input['dailyCapBytes'])
-    if (cap !== undefined) entry.dailyCapBytes = cap
+    const daily = sanitizeCap(input['dailyCapBytes'])
+    if (daily !== undefined) entry.dailyCapBytes = daily
+    const monthly = sanitizeCap(input['monthlyCapBytes'])
+    if (monthly !== undefined) entry.monthlyCapBytes = monthly
+    const monthStart = sanitizeMonthStart(input['monthStartDay'])
+    if (monthStart !== undefined) entry.monthStartDay = monthStart
+    const limit = sanitizeLimit(input['limitBytesPerSec'])
+    if (limit !== undefined) entry.limitBytesPerSec = limit
     const name = sanitizeName(input['name'])
     if (name !== undefined) entry.name = name
     // Only what differs from the defaults is kept.
@@ -66,7 +94,8 @@ function sanitizeNetworks(value: unknown): Record<string, NetworkSettings> {
 function sanitizeDismissed(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   const ids = value.filter(
-    (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= MAX_ID_LENGTH
+    (id): id is string =>
+      typeof id === 'string' && id.length > 0 && id.length <= MAX_ADVICE_ID_LENGTH
   )
   return [...new Set(ids)].slice(-MAX_DISMISSED)
 }
@@ -99,14 +128,23 @@ export function withDismissed(settings: AppSettings, id: string): AppSettings {
   return sanitizeSettings({ ...settings, dismissedAdvice: [...settings.dismissedAdvice, id] })
 }
 
+/** What a patch takes back to its default with null. */
+const CLEARABLE = [
+  'dailyCapBytes',
+  'monthlyCapBytes',
+  'monthStartDay',
+  'limitBytesPerSec',
+  'name'
+] as const
+
 /** `settings` with network `id` changed by `patch`. */
 export function withNetwork(settings: AppSettings, id: string, patch: NetworkPatch): AppSettings {
   const current: Record<string, unknown> = { ...settings.networks[id] }
   if (typeof patch.enabled === 'boolean') current['enabled'] = patch.enabled
-  if (patch.dailyCapBytes === null) delete current['dailyCapBytes']
-  else if (patch.dailyCapBytes !== undefined) current['dailyCapBytes'] = patch.dailyCapBytes
-  if (patch.name === null) delete current['name']
-  else if (patch.name !== undefined) current['name'] = patch.name
+  for (const key of CLEARABLE) {
+    if (patch[key] === null) delete current[key]
+    else if (patch[key] !== undefined) current[key] = patch[key]
+  }
   return sanitizeSettings({ ...settings, networks: { ...settings.networks, [id]: current } })
 }
 

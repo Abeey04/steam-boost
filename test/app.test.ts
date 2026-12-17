@@ -14,14 +14,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { AppSettings, AppState } from '../src/shared/boost'
+import type { AppSettings, AppState, NetworkPatch } from '../src/shared/boost'
 import type { NetworkInterfaceInfo } from '../src/shared/network'
 import { BoostController } from '../src/main/boostController'
 import { diagnosticsReport } from '../src/main/diagnostics'
 import { listenAddress } from '../src/main/listenAddress'
 import { friendlyName, friendlyNames, isVirtual } from '../src/main/network/names'
 import { speedReport, systemName } from '../src/main/report'
-import { DEFAULT_SETTINGS, sanitizeSettings, withNetwork, withSettings } from '../src/main/settings'
+import {
+  DEFAULT_SETTINGS,
+  sanitizeSettings,
+  withDismissed,
+  withNetwork,
+  withSettings
+} from '../src/main/settings'
 import { posixEditScript, windowsEditScript } from '../src/main/steam/elevatedHosts'
 import {
   BEGIN_MARK,
@@ -111,6 +117,90 @@ test('a network can be given a name of its own, kept to one tidy line', () => {
   const named = withNetwork(DEFAULT_SETTINGS, 'Ethernet 3', { name: 'Phone' })
   assert.deepEqual(named.networks['Ethernet 3'], { name: 'Phone' })
   assert.equal(withNetwork(named, 'Ethernet 3', { name: null }).networks['Ethernet 3'], undefined)
+})
+
+test('a monthly cap, the day its month starts and a speed limit are kept when they make sense', () => {
+  const read = sanitizeSettings({
+    networks: {
+      'Ethernet 3': { monthlyCapBytes: 20.6 * MB, monthStartDay: 17, limitBytesPerSec: 3.2 * MB },
+      // Every day of the month will do; a month that starts on the 1st is the usual one.
+      'Wi-Fi': { monthStartDay: 31 },
+      'Wi-Fi 2': { monthStartDay: 1, name: 'Upstairs' },
+      a: { monthlyCapBytes: 0, monthStartDay: 0, limitBytesPerSec: 0 },
+      b: { monthlyCapBytes: '5 GB', monthStartDay: 32, limitBytesPerSec: -1 },
+      c: { monthStartDay: 2.5, limitBytesPerSec: Number.NaN },
+      // Slower than Steam would put up with, and faster than anything.
+      d: { limitBytesPerSec: 1 },
+      e: { limitBytesPerSec: 1e30, monthlyCapBytes: 1e30 }
+    }
+  })
+  assert.deepEqual(read.networks, {
+    'Ethernet 3': {
+      monthlyCapBytes: Math.round(20.6 * MB),
+      monthStartDay: 17,
+      limitBytesPerSec: Math.round(3.2 * MB)
+    },
+    'Wi-Fi': { monthStartDay: 31 },
+    'Wi-Fi 2': { name: 'Upstairs' },
+    d: { limitBytesPerSec: MB / 4 },
+    e: { limitBytesPerSec: 1024 ** 4, monthlyCapBytes: 1024 ** 5 }
+  })
+
+  const set = withNetwork(DEFAULT_SETTINGS, 'phone', {
+    dailyCapBytes: 2 * MB,
+    monthlyCapBytes: 50 * MB,
+    monthStartDay: 12,
+    limitBytesPerSec: MB
+  })
+  assert.deepEqual(set.networks['phone'], {
+    dailyCapBytes: 2 * MB,
+    monthlyCapBytes: 50 * MB,
+    monthStartDay: 12,
+    limitBytesPerSec: MB
+  })
+  // Each is taken back by itself, and null says so.
+  const without = (patch: NetworkPatch): object | undefined =>
+    withNetwork(set, 'phone', patch).networks['phone']
+  assert.ok(!('monthlyCapBytes' in without({ monthlyCapBytes: null })!))
+  assert.ok(!('monthStartDay' in without({ monthStartDay: null })!))
+  assert.ok(!('monthStartDay' in without({ monthStartDay: 1 })!))
+  assert.ok(!('limitBytesPerSec' in without({ limitBytesPerSec: null })!))
+  assert.deepEqual(without({}), set.networks['phone'], 'and nothing else changes it')
+  assert.equal(
+    without({
+      dailyCapBytes: null,
+      monthlyCapBytes: null,
+      monthStartDay: null,
+      limitBytesPerSec: null
+    }),
+    undefined,
+    'nothing left to keep'
+  )
+})
+
+test('settings written by 0.2.2 load unchanged, with the new ones as they come', () => {
+  // As 0.2.2's settings.json has them.
+  const old = {
+    enabled: true,
+    addressMode: 'lan',
+    httpsPassthrough: false,
+    networks: {
+      'Ethernet 3': { enabled: true, dailyCapBytes: 5368709120, name: "Mum's phone" },
+      'vEthernet (WSL)': { enabled: false }
+    },
+    startAtLogin: true,
+    closeToTray: false
+  }
+  assert.deepEqual(sanitizeSettings(JSON.parse(JSON.stringify(old))), {
+    ...old,
+    notifications: true,
+    dismissedAdvice: []
+  })
+})
+
+test('advice about several connections can be waved away, however long their names', () => {
+  const id = `same-line:${'x'.repeat(250)}+${'y'.repeat(250)}`
+  assert.deepEqual(withDismissed(DEFAULT_SETTINGS, id).dismissedAdvice, [id])
 })
 
 // --- Daily usage --------------------------------------------------------------------------------
@@ -351,6 +441,8 @@ function controllerFor(cdnPort: number, settings: { current: AppSettings }) {
     onChange: () => changes.push(Date.now()),
     log: () => undefined,
     defaultRoutes: async () => null,
+    connectionDetails: async () => new Map(),
+    keepsOneConnection: async () => null,
     steamRunning: async () => false,
     steamDir: async () => null,
     resolveTrigger: async () => null,
@@ -485,6 +577,8 @@ test('before it starts, the controller can say whether the hosts file points Ste
       onChange: () => undefined,
       log: () => undefined,
       defaultRoutes: async () => null,
+      connectionDetails: async () => new Map(),
+      keepsOneConnection: async () => null,
       steamRunning: async () => false,
       steamDir: async () => null,
       resolveTrigger: async () => '127.0.0.1',
@@ -537,18 +631,27 @@ test('diagnostics hold the status, the networks, the hosts line and the logs', (
         enabled: true,
         dailyCapBytes: 2 * 1024 * MB,
         usedTodayBytes: 2 * 1024 * MB,
-        monthlyCapBytes: null,
-        monthStartDay: 1,
-        usedThisMonthBytes: 0,
-        cappedBy: null,
-        limitBytesPerSec: null,
-        metered: null,
+        monthlyCapBytes: 20 * 1024 * MB,
+        monthStartDay: 9,
+        usedThisMonthBytes: 3 * 1024 * MB,
+        cappedBy: 'day',
+        limitBytesPerSec: 5 * MB,
+        metered: true,
         speedBytesPerSec: 0,
         inflight: 0,
         resting: false
       }
     ],
-    advice: [],
+    advice: [
+      { id: 'windows-drops-wifi', kind: 'windows-drops-wifi', fixable: true },
+      {
+        id: 'same-line:Ethernet+Wi-Fi',
+        kind: 'same-line',
+        fixable: false,
+        networkIds: ['Ethernet', 'Wi-Fi'],
+        sure: true
+      }
+    ],
     update: null,
     canStartAtLogin: true
   }
@@ -563,6 +666,9 @@ test('diagnostics hold the status, the networks, the hosts line and the logs', (
     'hosts entry: set',
     'hint: try-lan',
     '- Phone (USB tethering) [Ethernet 3] usb 192.168.42.17: capped',
+    'this month 3072.0 MB of 20480.0 MB from day 9, capped by the day; limit 5.0 MB/s; metered: true',
+    '- windows-drops-wifi (fixable)',
+    '- same-line:Ethernet+Wi-Fi',
     '127.0.0.1 lancache.steamcontent.com',
     "couldn't find Steam's content_log.txt",
     'listening on 127.0.0.1:80'
@@ -588,6 +694,8 @@ test('after Steam restarts without taking 127.0.0.1, the LAN address is suggeste
     onChange: () => undefined,
     log: () => undefined,
     defaultRoutes: async () => null,
+    connectionDetails: async () => new Map(),
+    keepsOneConnection: async () => null,
     steamRunning: async () => true,
     steamDir: async () => steamDir,
     resolveTrigger: async () => '127.0.0.1',
@@ -730,6 +838,8 @@ test("virtual machines', containers' and VPNs' adapters are told apart, and star
     onChange: () => undefined,
     log: () => undefined,
     defaultRoutes: async () => null,
+    connectionDetails: async () => new Map(),
+    keepsOneConnection: async () => null,
     steamRunning: async () => false,
     steamDir: async () => null,
     resolveTrigger: async () => null,
@@ -760,6 +870,8 @@ test('when another program has the port, the window says which one, and what to 
     onChange: () => undefined,
     log: () => undefined,
     defaultRoutes: async () => null,
+    connectionDetails: async () => new Map(),
+    keepsOneConnection: async () => null,
     steamRunning: async () => false,
     steamDir: async () => null,
     resolveTrigger: async () => null,
@@ -820,6 +932,8 @@ test('the game Steam is downloading is named and followed, and the time saved co
     onChange: () => undefined,
     log: () => undefined,
     defaultRoutes: async () => null,
+    connectionDetails: async () => new Map(),
+    keepsOneConnection: async () => null,
     steamRunning: async () => true,
     steamDir: async () => steamDir,
     resolveTrigger: async () => null,

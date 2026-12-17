@@ -2,31 +2,13 @@ import { join } from 'node:path'
 import { Menu, nativeImage, Tray, type NativeImage } from 'electron'
 import type { AppState } from '../shared/boost'
 import { PROJECT } from '../shared/project'
+import { toneOf, trayTooltip, type Tone } from './trayText'
 
 // The tray icon: Steam Boost keeps running there when its window is closed. Its colour says how
-// things stand, and its menu turns the boost on and off.
+// things stand, its tooltip the speed, and its menu turns the boost on and off.
 
-export type Tone = 'off' | 'attention' | 'ready' | 'error'
-
-/** How things stand, in a colour and a few words. */
-export function toneOf(state: AppState): { tone: Tone; label: string } {
-  const { boost } = state
-  if (!state.settings.enabled) return { tone: 'off', label: 'Off' }
-  if (boost.state === 'error') return { tone: 'error', label: "Couldn't start" }
-  // Switched on but not started yet: the app has just opened, or was just switched back on.
-  if (boost.state === 'starting' || boost.state === 'off') {
-    return { tone: 'attention', label: 'Starting…' }
-  }
-  if (boost.hostsEntry !== 'set') return { tone: 'attention', label: 'Set up needed' }
-  if (boost.lastRequestAt === null && boost.steamUsing !== true) {
-    return { tone: 'attention', label: 'Restart Steam to use it' }
-  }
-  const active = state.networks.filter((network) => network.role === 'active').length
-  return {
-    tone: 'ready',
-    label: `On, over ${active} ${active === 1 ? 'connection' : 'connections'}`
-  }
-}
+/** Windows redraws a tooltip that's open each time it changes: no more often than this. */
+const TOOLTIP_EVERY_MS = 2000
 
 export interface TrayActions {
   show: () => void
@@ -38,6 +20,10 @@ export class AppTray {
   private readonly tray: Tray
   private readonly icons = new Map<Tone, NativeImage>()
   private shown = ''
+  private tooltip = ''
+  private tooltipShown = ''
+  private tooltipAt = 0
+  private tooltipTimer: NodeJS.Timeout | null = null
 
   constructor(
     private readonly assets: string,
@@ -50,12 +36,12 @@ export class AppTray {
   }
 
   update(state: AppState): void {
+    this.showTooltip(trayTooltip(state))
     const { tone, label } = toneOf(state)
     const key = `${tone}|${label}|${state.settings.enabled}`
     if (key === this.shown) return
     this.shown = key
     this.tray.setImage(this.icon(tone))
-    this.tray.setToolTip(`${PROJECT.name}: ${label}`)
     this.tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: `${PROJECT.name}: ${label}`, enabled: false },
@@ -74,7 +60,21 @@ export class AppTray {
   }
 
   destroy(): void {
+    if (this.tooltipTimer) clearTimeout(this.tooltipTimer)
     this.tray.destroy()
+  }
+
+  /** The latest text, at most every TOOLTIP_EVERY_MS. */
+  private showTooltip(text: string): void {
+    this.tooltip = text
+    if (this.tooltipTimer || text === this.tooltipShown) return
+    const wait = Math.max(0, this.tooltipAt + TOOLTIP_EVERY_MS - Date.now())
+    this.tooltipTimer = setTimeout(() => {
+      this.tooltipTimer = null
+      this.tooltipAt = Date.now()
+      this.tooltipShown = this.tooltip
+      this.tray.setToolTip(this.tooltip)
+    }, wait)
   }
 
   private icon(tone: Tone): NativeImage {

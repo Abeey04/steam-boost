@@ -137,6 +137,20 @@ export function currentDownload(log: string): LoggedDownload | null {
   }
 }
 
+const FINISHED = /AppID (\d+) finished update/
+const CANCELED = /AppID (\d+) update canceled/
+
+/** How each app's latest update ended, by its AppID: true, finished; false, paused or stopped. Steam
+ * logs one or the other at the end of every one. */
+export function updateEnds(log: string): Map<number, boolean> {
+  const ends = new Map<number, boolean>()
+  for (const line of log.split(/\r?\n/)) {
+    const end = FINISHED.exec(line) ?? CANCELED.exec(line)
+    if (end) ends.set(Number(end[1]), end[0].endsWith('finished update'))
+  }
+  return ends
+}
+
 /** Every library folder Steam knows, from libraryfolders.vdf. */
 export async function steamLibraries(steamDir: string): Promise<string[]> {
   try {
