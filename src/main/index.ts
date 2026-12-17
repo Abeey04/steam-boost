@@ -168,7 +168,9 @@ async function main(): Promise<void> {
   await boost.start()
   broadcast()
 
-  setInterval(() => void book.save(), USAGE_SAVE_MS).unref()
+  setInterval(() => {
+    book.save().catch((error: unknown) => log(`couldn't write usage.json: ${String(error)}`))
+  }, USAGE_SAVE_MS).unref()
   setTimeout(() => void lookForUpdate(), 10_000).unref()
   setInterval(() => void lookForUpdate(), UPDATE_CHECK_MS).unref()
 }
