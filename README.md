@@ -89,11 +89,11 @@ workflow built, run `gh attestation verify steam-boost-setup.exe -R Abeey04/stea
   service: `netsh http show servicestate` shows who registered it.
 - **One connection drops when the phone is plugged in.** Windows keeps one internet connection
   by default. The window offers **Keep both connections** (behind the administrator prompt; it
-  counts from the next time Windows starts). To do it by hand, run this as administrator and
+  counts from the next time Windows starts), and Settings can undo it. To do it by hand, run this as administrator and
   restart Windows:
   `reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\WcmSvc\GroupPolicy" /v fMinimizeConnections /t REG_DWORD /d 0 /f`
 - **Everything goes over the phone, Steam Boost or not.** Windows often prefers a tethered phone
-  for all traffic. The window offers **Keep it for Steam only**. To do it by hand, make Wi-Fi the
+  for all traffic. The window offers **Keep it for Steam only**, which Settings can undo. To do it by hand, make Wi-Fi the
   default again with
   `Set-NetIPInterface -InterfaceAlias "Ethernet 3" -InterfaceMetric 500` (the phone's adapter
   name, as administrator). Steam Boost still uses the phone: it binds to each adapter directly.

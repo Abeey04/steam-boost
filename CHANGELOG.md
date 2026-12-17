@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1
+
+Undo for the two changes Steam Boost can make to Windows.
+
+- Settings lists the changes made to Windows from Steam Boost's advice, Keep both connections and
+  a phone kept for Steam only, each with Undo, behind the same administrator prompt. Undoing Keep
+  both connections counts once Windows restarts.
+
 ## 0.3.0
 
 Caps by the month, speed limits, and a window that says what's in the way.
