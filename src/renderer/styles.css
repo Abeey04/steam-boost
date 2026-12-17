@@ -9,6 +9,8 @@
 :root {
   /* A switch that's off, against the window, a card and its white knob. */
   --switch-off: #858e9b;
+  /* Round a field: 3:1 against what it's on, where the theme's lines only part things. */
+  --field-line: #78818e;
   /* For a second connection of a kind, and for kinds the theme has no colour for. Marks only,
      like the theme's --wifi, --phone and --ethernet. */
   --teal: #0f8f86;
@@ -19,6 +21,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --switch-off: #5d6775;
+    --field-line: #6b7685;
     --teal: #2fd3b5;
     --pink: #ff7eb6;
     --gold: #f5d04c;
@@ -66,6 +69,22 @@ h2 {
   font-size: 11.5px;
 }
 
+/* Hidden is hidden, whatever display a class gives it. */
+[hidden] {
+  display: none !important;
+}
+
+/* For screen readers alone: what the layout already says to everyone else. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .loading {
   display: grid;
   place-items: center;
@@ -78,8 +97,10 @@ h2 {
   padding: 16px 16px 20px;
 }
 
+/* No wider than the window, whatever is in it: what's long is cut short or wraps. */
 main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -102,6 +123,7 @@ main {
 }
 
 .brand-name {
+  margin: 0;
   font-size: 16.5px;
   font-weight: 750;
   font-stretch: var(--wide);
@@ -230,25 +252,23 @@ main {
 }
 
 /* Each connection's marks (chart band, swatch, icon, cap meter) are drawn in --c, which its
-   element sets to the connection's colour (useNetworkColors in api.ts). */
+   element sets to the connection's colour (useSeenNetworks in api.ts). */
 
 /* Hero: where things stand, the speed, the last minute, the shares */
 
+/* The dot, what's happening and what the boost adds, on one line; what there is to say about it
+   has the next to itself, so nothing moves as the gain comes and goes. */
 .hero-status {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.hero-text {
-  flex: 1;
-  min-width: 0;
+  display: grid;
+  grid-template-columns: 10px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 10px;
 }
 
 /* What the other connections carry on top of the fastest one. */
 .gain {
-  flex: none;
-  max-width: 55%;
+  justify-self: end;
+  max-width: 100%;
   overflow: hidden;
   padding: 2px 10px;
   border-radius: 999px;
@@ -262,10 +282,8 @@ main {
 }
 
 .dot {
-  flex: none;
   width: 10px;
   height: 10px;
-  margin-top: 6px;
   border-radius: 50%;
   background: var(--text-3);
 }
@@ -297,8 +315,9 @@ main {
 
 .hero-title {
   font-size: 15.5px;
+  font-stretch: normal;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 24px;
 }
 
 /* The game Steam is downloading, with its art from Steam's library. */
@@ -324,8 +343,8 @@ main {
 
 .game-main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
-  min-width: 0;
 }
 
 .game-head {
@@ -371,20 +390,28 @@ main {
 }
 
 .hero-detail {
+  grid-column: 2 / -1;
   color: var(--text-2);
   font-size: 13px;
 }
 
 .speed {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 6px 12px;
   margin: 16px 0 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
   font-variant-numeric: tabular-nums;
+}
+
+.speed p {
+  line-height: 1;
+}
+
+.speed .segmented button {
+  padding: 3px 9px;
+  font-size: 12px;
 }
 
 .speed-value {
@@ -396,6 +423,7 @@ main {
 }
 
 .speed-unit {
+  margin-left: 4px;
   color: var(--text-2);
   font-size: 14px;
   font-weight: 600;
@@ -405,22 +433,22 @@ main {
   color: var(--text-3);
 }
 
+/* The scale's top, over the line it's the top of. */
 .chart {
   position: relative;
-  height: 128px;
-  margin-top: 4px;
+  padding-top: 18px;
 }
 
 .chart svg {
   display: block;
   width: 100%;
-  height: 100%;
+  height: 112px;
 }
 
 .chart-scale {
   position: absolute;
   top: 0;
-  right: 2px;
+  right: 0;
   color: var(--text-3);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -464,27 +492,47 @@ main {
   transition: flex-grow 0.6s ease;
 }
 
+/* A line each, in the order of the chart's bands: nothing moves as the numbers change. */
 .legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin-top: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin: 10px 0 0;
+  padding: 0;
   font-size: 12.5px;
+  list-style: none;
 }
 
 .legend-item {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 
-.legend-speed {
+.legend-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legend-speed,
+.legend-share {
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* As wide as "100%", so the speeds stay in line. */
+.legend-share {
+  min-width: 34px;
 }
 
 .legend-empty {
+  margin-top: 10px;
   color: var(--text-3);
+  font-size: 12.5px;
 }
 
 .swatch {
@@ -595,7 +643,127 @@ main {
   font-size: 13px;
 }
 
+/* Advice: what's in the way of a faster download, one open and the rest a line each */
+
+.card.advice {
+  padding: 0;
+}
+
+.advice-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.advice-item + .advice-item,
+.advice-done + .advice-list {
+  border-top: 1px solid var(--line);
+}
+
+.advice-heading {
+  font: inherit;
+  letter-spacing: normal;
+}
+
+.advice-head {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.advice-head:focus-visible {
+  outline-offset: -4px;
+}
+
+.advice-icon {
+  display: grid;
+  color: var(--text-2);
+}
+
+.advice-icon.pressing {
+  color: var(--warn);
+}
+
+.advice-title {
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.advice-item:not(.open) .advice-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.advice-head .chevron {
+  color: var(--text-2);
+  transition: transform 0.15s ease;
+}
+
+.advice-item.open .chevron {
+  transform: rotate(180deg);
+}
+
+/* In line with the title, past the icon. */
+.advice-body {
+  padding: 0 16px 14px 46px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.advice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.advice-done {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 2px 12px;
+  padding: 14px 16px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.advice-done .advice-title {
+  color: var(--text);
+  line-height: 24px;
+}
+
+.advice-done .link {
+  line-height: 24px;
+}
+
+/* What went wrong, under what was asked for. */
+.problem {
+  margin-top: 8px;
+  color: var(--danger);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 /* Set up: one line once it works, opening to the three things that make it work */
+
+.card.setup {
+  padding: 0;
+}
+
+.setup .steps {
+  padding: 2px 16px 16px;
+}
 
 .setup-done {
   display: flex;
@@ -657,9 +825,13 @@ main {
   white-space: nowrap;
 }
 
-.btn:disabled {
+.btn:disabled,
+.btn[aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
+}
+
+.btn:disabled {
   pointer-events: none;
 }
 
@@ -690,6 +862,21 @@ main {
 .link:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.link[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* A connection's links are small: each is hit over 24 pixels' height, without taking more room. */
+.net-links .link {
+  margin: -3px 0;
+  padding: 3px 0;
+}
+
+.link.quiet {
+  color: var(--text-2);
 }
 
 .switch {
@@ -724,7 +911,7 @@ main {
   background: var(--brand-ink);
 }
 
-.switch:disabled {
+.switch[aria-disabled='true'] {
   opacity: 0.55;
   cursor: default;
 }
@@ -802,6 +989,26 @@ main {
   color: var(--c);
 }
 
+/* The name is cut short only when it doesn't fit by itself: until then the mark goes under it. */
+.net-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+/* Whether its data may cost money: a fact about it, so it doesn't look like a warning. */
+.net-mark {
+  flex: none;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+}
+
 .net-name {
   overflow: hidden;
   font-weight: 650;
@@ -822,6 +1029,13 @@ main {
   color: var(--text-2);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.net-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  white-space: nowrap;
 }
 
 .net-side {
@@ -910,9 +1124,24 @@ main {
   padding-top: 12px;
 }
 
+/* What it has used of a cap, over a bar of it. */
+.cap {
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.net-capped {
+  margin-top: 6px;
+  color: var(--warn);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 .meter {
   height: 4px;
-  margin-top: 7px;
+  margin: 4px 0 8px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--surface-2);
@@ -933,60 +1162,97 @@ main {
   background: var(--danger);
 }
 
-/* Under its row, the row's full width: the label, then the field and its buttons on one line. */
-.cap-editor {
+/* A form under its row, the row's full width. Each field: its label, then the number with its unit,
+   and a line under that. */
+.editor {
+  display: grid;
+  gap: 12px;
+  grid-column: 1 / -1;
+  margin-top: 10px;
+  padding: 14px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  font-size: 13px;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 4px 10px;
+}
+
+/* In line with the first row of the field beside it, which can take two. */
+.field-label {
+  font-weight: 650;
+  line-height: 34px;
+}
+
+.field-entry {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  grid-column: 1 / -1;
-  margin-top: 10px;
-  padding: 12px;
-  border-radius: var(--radius-s);
-  background: var(--surface-2);
+  gap: 6px 8px;
 }
 
-.cap-label {
-  flex-basis: 100%;
-  font-size: 12.5px;
-  font-weight: 650;
-}
-
-.cap-input,
-.cap-unit,
-.name-input {
+.field-input {
   height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
+  padding: 0 8px;
+  border: 1px solid var(--field-line);
   border-radius: var(--radius-s);
   background: var(--surface);
   font-variant-numeric: tabular-nums;
 }
 
-.cap-input:hover,
-.cap-unit:hover,
-.name-input:hover {
-  border-color: var(--text-3);
+.field-input:hover {
+  border-color: var(--text-2);
 }
 
-.cap-input {
-  width: 72px;
+.field-input[aria-invalid='true'] {
+  border-color: var(--danger);
 }
 
-.cap-unit {
-  padding: 0 6px;
+.field-input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
 }
 
-.name-input {
-  flex: 1 1 140px;
+.field-input.amount {
+  width: 78px;
+}
+
+.field-input.name {
+  flex: 1;
   min-width: 0;
 }
 
-.cap-help {
-  flex-basis: 100%;
-  margin-top: 2px;
+.field-from {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 4px;
+}
+
+.field-line {
+  grid-column: 2;
+  margin: 0;
   color: var(--text-2);
   font-size: 12px;
+}
+
+.field-line.problem {
+  color: var(--danger);
+}
+
+.editor-note {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
 }
 
 /* Settings */
@@ -1025,6 +1291,13 @@ main {
   border-top: 1px solid var(--line);
 }
 
+/* What it's set with is as wide as the text it would squeeze. */
+.setting.stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
 .setting-title {
   font-weight: 650;
 }
@@ -1054,7 +1327,7 @@ main {
   cursor: pointer;
 }
 
-.segmented button:disabled {
+.segmented button[aria-disabled='true'] {
   cursor: default;
 }
 
@@ -1123,5 +1396,136 @@ main {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* Zoomed in to twice the size: what sits side by side goes one under the other, and what only
+   decorates goes. */
+@media (max-width: 340px) {
+  .app {
+    padding: 12px 10px 16px;
+  }
+
+  .card:not(.advice, .setup) {
+    padding: 12px;
+  }
+
+  .brand-sub,
+  .game-art {
+    display: none;
+  }
+
+  .gain {
+    grid-column: 2 / -1;
+    grid-row: 3;
+    justify-self: start;
+    margin-top: 4px;
+  }
+
+  .game {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .legend-item {
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+
+  .legend-name {
+    flex-basis: calc(100% - 17px);
+  }
+
+  .legend-speed {
+    margin-left: 17px;
+  }
+
+  .network {
+    grid-template-columns: 24px minmax(0, 1fr);
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .network-list,
+  .others {
+    margin-right: -12px;
+    margin-left: -12px;
+  }
+
+  .net-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+  }
+
+  .net-side {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    grid-column: 2;
+    margin-top: 4px;
+  }
+
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field-label {
+    line-height: inherit;
+  }
+
+  .field-line {
+    grid-column: 1;
+  }
+
+  .setting {
+    flex-wrap: wrap;
+  }
+}
+
+/* Windows' high contrast themes: the system's colours for everything, except what a colour is the
+   point of (each connection's in the chart, its share, a cap's bar), which keep theirs over a
+   line. A switch is drawn with the system's colours, on in the colour it gives a selection. */
+@media (forced-colors: active) {
+  .dot,
+  .swatch,
+  .share-bar span,
+  .meter,
+  .game-progress,
+  .banner-progress {
+    forced-color-adjust: none;
+  }
+
+  .meter,
+  .game-progress,
+  .banner-progress {
+    outline: 1px solid CanvasText;
+  }
+
+  .switch {
+    border: 1px solid ButtonText;
+    background: Canvas;
+  }
+
+  .switch .knob {
+    top: 2px;
+    left: 2px;
+    background: ButtonText;
+    box-shadow: none;
+  }
+
+  .switch.on {
+    background: SelectedItem;
+  }
+
+  .switch.on .knob {
+    background: SelectedItemText;
+  }
+
+  .segmented button[aria-pressed='true'] {
+    outline: 2px solid SelectedItem;
+  }
+
+  .chart-band {
+    fill-opacity: 0.4;
   }
 }

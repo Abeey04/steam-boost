@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import { api, useAction } from '../api'
-import { phaseOf } from '../format'
+import { useRef, useState } from 'react'
+import { api, useAction, useAnnounceChanges, useFocusFallback } from '../api'
+import { phaseOf, RESTART_PROBLEM } from '../format'
 import { AlertIcon, KindIcon, SpinnerIcon } from '../icons'
 import type { AppState, RestartResult } from '../types'
 
@@ -8,11 +8,10 @@ import type { AppState, RestartResult } from '../types'
 // yet, one card that says what will change and the one thing to do next. Setting up and
 // restarting Steam always go together, so they're one button.
 
-const RESTART_SAID: Record<RestartResult, string> = {
+const RESTART_SAID: Partial<Record<RestartResult, string>> = {
   restarted: 'Steam is starting again. Once it is back, start a download.',
   started: 'Steam is starting. Once it is up, start a download.',
-  timeout: "Steam didn't close. Exit it from its menu (Steam > Exit), then open it again.",
-  failed: "Couldn't reach Steam. Is it installed? Open it yourself, then start a download."
+  ...RESTART_PROBLEM
 }
 
 /** What the OS asks before the hosts file changes, as the card says it. */
@@ -94,14 +93,17 @@ export function SetupGuide({
     <button
       type="button"
       className={`btn btn-wide${quiet ? '' : ' btn-primary'}`}
-      disabled={busy !== null || disabled}
-      onClick={onClick}
+      aria-disabled={busy !== null || disabled}
+      onClick={() => {
+        if (!disabled) onClick()
+      }}
     >
       {label}
     </button>
   )
 
   let view: View
+  const card = useRef<HTMLElement>(null)
   if (doing === 'hosts') {
     view = { title: 'Setting up…', text: prompt.now, icon: 'spin' }
   } else if (doing === 'restart') {
@@ -121,7 +123,7 @@ export function SetupGuide({
         <button
           type="button"
           className="btn"
-          disabled={busy !== null}
+          aria-disabled={busy !== null}
           onClick={() => void run('retry', () => api().retry())}
         >
           {busy === 'retry' ? 'Trying…' : 'Try again'}
@@ -145,7 +147,7 @@ export function SetupGuide({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy !== null}
+            aria-disabled={busy !== null}
             onClick={() =>
               pointAndRestart('lan', true, () => api().updateSettings({ addressMode: 'lan' }))
             }
@@ -157,13 +159,13 @@ export function SetupGuide({
     if (restarted === 'restarted' || restarted === 'started') {
       view = {
         title: 'Waiting for Steam',
-        text: RESTART_SAID[restarted],
+        text: RESTART_SAID[restarted] ?? '',
         body: tryLan,
         action: (
           <button
             type="button"
             className="btn"
-            disabled={busy !== null}
+            aria-disabled={busy !== null}
             onClick={() => pointAndRestart('restart', false)}
           >
             Restart Steam again
@@ -174,7 +176,7 @@ export function SetupGuide({
       view = {
         title: steamOff ? 'Start Steam to begin' : 'Restart Steam to begin',
         text: restarted
-          ? RESTART_SAID[restarted]
+          ? (RESTART_SAID[restarted] ?? '')
           : steamOff
             ? 'Steam Boost is set up. Steam finds it when it starts.'
             : 'Steam Boost is set up. Steam looks for it only when it starts.',
@@ -228,11 +230,16 @@ export function SetupGuide({
     }
   }
 
+  // Each step is said as it comes, and a button that goes with its step leaves the keyboard on
+  // the title of the next.
+  useAnnounceChanges(`${view.title} ${view.text}`)
+  useFocusFallback(card, () => card.current?.querySelector('h2'), view.title)
+
   return (
-    <section className="card guide">
-      <div className="guide-head" aria-live="polite" aria-atomic="true">
+    <section className="card guide" ref={card}>
+      <div className="guide-head">
         {view.eyebrow && <div className="eyebrow">{view.eyebrow}</div>}
-        <h2 className={`guide-title${view.icon === 'alert' ? ' bad' : ''}`}>
+        <h2 className={`guide-title${view.icon === 'alert' ? ' bad' : ''}`} tabIndex={-1}>
           {view.icon === 'spin' && <SpinnerIcon size={16} />}
           {view.icon === 'alert' && <AlertIcon size={16} />}
           {view.title}

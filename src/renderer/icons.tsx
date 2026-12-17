@@ -119,6 +119,16 @@ export function AlertIcon(props: IconProps): React.JSX.Element {
   )
 }
 
+export function InfoIcon(props: IconProps): React.JSX.Element {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11.2v5" />
+      <circle cx="12" cy="7.8" r="0.9" fill="currentColor" stroke="none" />
+    </Icon>
+  )
+}
+
 export function SpinnerIcon(props: IconProps): React.JSX.Element {
   return (
     <Icon {...props} className={`spin ${props.className ?? ''}`}>

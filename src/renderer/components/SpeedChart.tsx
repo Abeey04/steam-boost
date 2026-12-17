@@ -1,21 +1,13 @@
-import { colorStyle, HISTORY_SECONDS, type Sample } from '../api'
-import { speedText, type SpeedUnit } from '../format'
+import { colorStyle } from '../api'
+import { HISTORY_SECONDS } from '../../shared/boost'
+import { niceTop, speedAmount, type SpeedUnit } from '../format'
+import type { SpeedSample } from '../types'
 
 // The last minute, each network's speed stacked on the ones below it: the gap between the top
 // line and any one band is what the other connections add.
 
 const WIDTH = 600
 const HEIGHT = 132
-const MiB = 1024 * 1024
-
-/** A round top for the scale, in bytes a second: 1, 1.5, 2, 3, 5 or 7.5 times a power of ten, in
- * MB/s, close enough above the fastest second that the bands fill most of the chart. */
-export function niceMax(bytesPerSec: number): number {
-  const mb = Math.max(bytesPerSec / MiB, 1)
-  const power = 10 ** Math.floor(Math.log10(mb))
-  const step = [1, 1.5, 2, 3, 5, 7.5, 10].find((candidate) => candidate * power >= mb) ?? 10
-  return step * power * MiB
-}
 
 export function SpeedChart({
   samples,
@@ -23,40 +15,48 @@ export function SpeedChart({
   colorOf,
   unit
 }: {
-  samples: Sample[]
+  samples: SpeedSample[]
   /** Network ids, bottom band first. */
   series: string[]
   colorOf: (id: string) => string
   unit: SpeedUnit
 }): React.JSX.Element {
-  const recent = samples.slice(-HISTORY_SECONDS)
-  // Fewer samples than a minute's worth sit at the right, as if the chart had been scrolling.
-  const offset = HISTORY_SECONDS - recent.length
-  const totals = recent.map((sample) =>
-    series.reduce((sum, id) => sum + (sample.speeds[id] ?? 0), 0)
-  )
-  const top = niceMax(Math.max(0, ...totals) * 1.1)
-  const x = (index: number): number => ((index + offset) / (HISTORY_SECONDS - 1)) * WIDTH
-  const y = (value: number): number => HEIGHT - (value / top) * (HEIGHT - 4)
+  const totals = samples.map(({ speeds }) => series.reduce((sum, id) => sum + (speeds[id] ?? 0), 0))
+  const top = niceTop(Math.max(0, ...totals), unit)
+  // Placed by the time: less than a minute's worth sits at the right, as if it had been scrolling,
+  // and a gap (the computer slept) stays one.
+  const now = samples.at(-1)?.time ?? 0
+  const x = samples.map(({ time }) => WIDTH * (1 - (now - time) / ((HISTORY_SECONDS - 1) * 1000)))
+  const point = (value: number, index: number): string =>
+    `${x[index].toFixed(1)},${(HEIGHT - (value / top) * (HEIGHT - 4)).toFixed(1)}`
 
-  let below = recent.map(() => 0)
+  let below = samples.map(() => 0)
   const bands = series.map((id) => {
-    const above = recent.map((sample, index) => below[index] + (sample.speeds[id] ?? 0))
-    const upper = above.map((value, index) => `${x(index).toFixed(1)},${y(value).toFixed(1)}`)
-    const lower = below.map((value, index) => `${x(index).toFixed(1)},${y(value).toFixed(1)}`)
+    const under = below
+    const above = samples.map(({ speeds }, index) => under[index] + (speeds[id] ?? 0))
     below = above
-    // A network that carried nothing all minute draws nothing, not a line along the bottom.
-    const drawn = upper.length > 1 && recent.some((sample) => (sample.speeds[id] ?? 0) > 0)
+    // Drawn only while it carried something, with the second either side to rise from and fall to:
+    // the rest of the minute, its line would lie on the band under it.
+    const stretches = runs(samples.map(({ speeds }) => (speeds[id] ?? 0) > 0)).map(([from, to]) => {
+      const part = (values: number[]): string[] =>
+        values.slice(from, to + 1).map((value, index) => point(value, from + index))
+      const upper = part(above).join('L')
+      return { line: `M${upper}`, area: `M${upper}L${part(under).reverse().join('L')}Z` }
+    })
     return {
       id,
-      area: drawn ? `M${upper.join('L')}L${lower.reverse().join('L')}Z` : '',
-      line: drawn ? `M${upper.join('L')}` : ''
+      area: stretches.map(({ area }) => area).join(''),
+      line: stretches.map(({ line }) => line).join('')
     }
   })
 
   return (
     <div className="chart">
-      <span className="chart-scale">{speedText(top, unit)}</span>
+      {series.length > 0 && (
+        <span className="chart-scale">
+          {speedAmount(top, unit)} {unit}
+        </span>
+      )}
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         preserveAspectRatio="none"
@@ -74,4 +74,17 @@ export function SpeedChart({
       </svg>
     </div>
   )
+}
+
+/** The stretches of `on`, from the first index to the last, each with its neighbours. */
+function runs(on: boolean[]): Array<[from: number, to: number]> {
+  const found: Array<[number, number]> = []
+  on.forEach((is, index) => {
+    if (!is) return
+    const last = found.at(-1)
+    const to = Math.min(index + 1, on.length - 1)
+    if (last && on[index - 1]) last[1] = to
+    else found.push([Math.max(index - 1, 0), to])
+  })
+  return found
 }

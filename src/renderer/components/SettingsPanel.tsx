@@ -1,29 +1,45 @@
-import { useState } from 'react'
-import { api, useAction } from '../api'
+import { useContext, useId, useState } from 'react'
+import { AnnounceContext, api, useAction } from '../api'
 import { ChevronIcon } from '../icons'
 import type { AppState, SettingsPatch } from '../types'
+import { Segmented } from './Segmented'
 import { Switch } from './Switch'
+
+const LISTEN_ON = [
+  { value: 'loopback', label: 'This PC' },
+  { value: 'lan', label: 'LAN address' }
+] as const
 
 function ToggleRow({
   title,
   detail,
   checked,
-  disabled,
+  busy,
   onChange
 }: {
   title: string
   detail: string
   checked: boolean
-  disabled: boolean
+  busy: boolean
   onChange: (checked: boolean) => void
 }): React.JSX.Element {
+  const id = useId()
   return (
     <div className="setting">
       <div>
         <div className="setting-title">{title}</div>
-        <div className="setting-detail">{detail}</div>
+        <div className="setting-detail" id={id}>
+          {detail}
+        </div>
       </div>
-      <Switch size="sm" checked={checked} disabled={disabled} label={title} onChange={onChange} />
+      <Switch
+        size="sm"
+        checked={checked}
+        busy={busy}
+        label={title}
+        describedBy={id}
+        onChange={onChange}
+      />
     </div>
   )
 }
@@ -37,6 +53,7 @@ export function SettingsPanel({
 }): React.JSX.Element {
   const { busy, run } = useAction(onError)
   const [copied, setCopied] = useState(false)
+  const announce = useContext(AnnounceContext)
   const { settings } = state
   const change = (patch: SettingsPatch): void => {
     void run('settings', () => api().updateSettings(patch))
@@ -49,47 +66,12 @@ export function SettingsPanel({
         <ChevronIcon size={16} className="chevron" />
       </summary>
 
-      <div className="setting">
-        <div>
-          <div className="setting-title">Listen on</div>
-          <div className="setting-detail">
-            Where Steam finds Steam Boost. Try the LAN address if Steam ignores this PC&apos;s
-            127.0.0.1. Changing it means setting up again.
-          </div>
-        </div>
-        <div className="segmented" role="group" aria-label="Listen on">
-          <button
-            type="button"
-            aria-pressed={settings.addressMode === 'loopback'}
-            disabled={busy !== null}
-            onClick={() => change({ addressMode: 'loopback' })}
-          >
-            This PC
-          </button>
-          <button
-            type="button"
-            aria-pressed={settings.addressMode === 'lan'}
-            disabled={busy !== null}
-            onClick={() => change({ addressMode: 'lan' })}
-          >
-            LAN address
-          </button>
-        </div>
-      </div>
-
-      <ToggleRow
-        title="HTTPS pass-through"
-        detail="Also answers on port 443, for Steam versions that talk HTTPS to a cache (seen on Linux and the Steam Deck)."
-        checked={settings.httpsPassthrough}
-        disabled={busy !== null}
-        onChange={(httpsPassthrough) => change({ httpsPassthrough })}
-      />
       {state.canStartAtLogin && (
         <ToggleRow
           title={state.platform === 'darwin' ? 'Open at login' : 'Start with Windows'}
           detail="Starts in the tray, so the boost is there whenever Steam downloads."
           checked={settings.startAtLogin}
-          disabled={busy !== null}
+          busy={busy !== null}
           onChange={(startAtLogin) => change({ startAtLogin })}
         />
       )}
@@ -97,8 +79,40 @@ export function SettingsPanel({
         title="Keep running in the tray"
         detail="Closing the window leaves the boost on. Quit from the tray icon."
         checked={settings.closeToTray}
-        disabled={busy !== null}
+        busy={busy !== null}
         onChange={(closeToTray) => change({ closeToTray })}
+      />
+      <ToggleRow
+        title="Notifications"
+        detail="Tell me when a download finishes or a connection reaches its cap."
+        checked={settings.notifications}
+        busy={busy !== null}
+        onChange={(notifications) => change({ notifications })}
+      />
+
+      <div className="setting stacked">
+        <div>
+          <div className="setting-title">Listen on</div>
+          <div className="setting-detail">
+            Where Steam finds Steam Boost. Try the LAN address if Steam ignores this PC&apos;s
+            127.0.0.1. Changing it means setting up again.
+          </div>
+        </div>
+        <Segmented
+          label="Listen on"
+          options={LISTEN_ON}
+          value={settings.addressMode}
+          busy={busy !== null}
+          onChange={(addressMode) => change({ addressMode })}
+        />
+      </div>
+
+      <ToggleRow
+        title="HTTPS pass-through"
+        detail="Also answers on port 443, for Steam versions that talk HTTPS to a cache (seen on Linux and the Steam Deck)."
+        checked={settings.httpsPassthrough}
+        busy={busy !== null}
+        onChange={(httpsPassthrough) => change({ httpsPassthrough })}
       />
 
       <div className="settings-actions">
@@ -115,6 +129,7 @@ export function SettingsPanel({
           onClick={() =>
             void run('copy', async () => {
               await api().copyDiagnostics()
+              announce('Copied the diagnostics.')
               setCopied(true)
               setTimeout(() => setCopied(false), 2000)
             })
@@ -133,7 +148,7 @@ export function SettingsPanel({
           <button
             type="button"
             className="btn btn-danger"
-            disabled={busy !== null}
+            aria-busy={busy !== null}
             onClick={() => void run('teardown', () => api().tearDown())}
           >
             {busy === 'teardown' ? 'Undoing…' : 'Undo setup'}
