@@ -13,6 +13,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Node's types follow the Node inside Electron, and TypeScript 7 doesn't take this project yet.
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
     groups:
       packaging:
         patterns: [electron, electron-builder, electron-updater]
